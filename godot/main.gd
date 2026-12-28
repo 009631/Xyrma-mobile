@@ -54,7 +54,8 @@ func _ready() -> void:
 	sun.light_color = Color(1.0, 0.86, 0.68)
 	sun.light_energy = 1.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 110
+	sun.directional_shadow_max_distance = 60
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_blur = 1.6
 	add_child(sun)
 	city = City.new()
@@ -135,7 +136,7 @@ func follow(dt: float) -> void:
 		var p := at.lerp(eye, i / 10.0)
 		var blocked := false
 		for r in city.boxes:
-			if r.grow(0.4).has_point(Vector2(p.x, p.z)) and r.size.x > 2 and r.size.y > 2:
+			if r.grow(1.1).has_point(Vector2(p.x, p.z)) and r.size.x > 2 and r.size.y > 2:
 				blocked = true
 		if blocked:
 			eye = at.lerp(eye, (i - 1) / 10.0) + Vector3(0, 1.5, 0)

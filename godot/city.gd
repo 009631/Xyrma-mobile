@@ -101,8 +101,6 @@ func _ready() -> void:
 	walk.uv1_triplanar = true
 	walk.uv1_world_triplanar = true
 	walk.uv1_scale = Vector3.ONE / 4.0
-	walk.normal_enabled = true
-	walk.normal_texture = noise(0.04, true)
 	var grass := mat(Color(0.25, 0.42, 0.2))
 	var side := CELL - ROAD
 	for i in N:

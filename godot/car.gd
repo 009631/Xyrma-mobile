@@ -129,7 +129,7 @@ func _ready() -> void:
 			else:
 				var p := CPUParticles3D.new()
 				p.position = Vector3(x - 0.3, 0.75, z)
-				p.amount = 60
+				p.amount = 28
 				p.lifetime = 1.1
 				p.local_coords = false
 				p.emitting = false
@@ -148,14 +148,12 @@ func _ready() -> void:
 				fade.set_color(0, Color(0.8, 0.78, 0.8, 0.22))
 				fade.set_color(1, Color(0.85, 0.85, 0.87, 0.0))
 				p.color_ramp = fade
-				var soft := Gradient.new()
-				soft.set_color(0, Color(1, 1, 1, 1))
-				soft.set_color(1, Color(1, 1, 1, 0))
-				var puff := GradientTexture2D.new()
-				puff.gradient = soft
-				puff.fill = GradientTexture2D.FILL_RADIAL
-				puff.fill_from = Vector2(0.5, 0.5)
-				puff.fill_to = Vector2(1, 0.5)
+				var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+				for px in 64:
+					for py in 64:
+						var d := Vector2(px - 31.5, py - 31.5).length() / 31.5
+						img.set_pixel(px, py, Color(1, 1, 1, clampf(1.0 - d, 0, 1)))
+				var puff := ImageTexture.create_from_image(img)
 				var ball := QuadMesh.new()
 				ball.size = Vector2(1.4, 1.4)
 				var sk := StandardMaterial3D.new()
