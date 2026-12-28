@@ -60,6 +60,12 @@ func _ready() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_blur = 1.6
 	add_child(sun)
+	var fill := DirectionalLight3D.new()     # подсветка с теневой стороны
+	fill.rotation_degrees = Vector3(-50, 120, 0)
+	fill.light_color = Color(0.55, 0.65, 0.95)
+	fill.light_energy = 0.45
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(fill)
 	city = City.new()
 	add_child(city)
 	car = Car.new()
