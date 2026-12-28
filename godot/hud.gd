@@ -7,6 +7,7 @@ var score := 0
 var best := 0
 var combo := 0.0
 var fps := 0
+var muted := false
 
 func buttons() -> Dictionary:
 	var s := size
@@ -15,6 +16,9 @@ func buttons() -> Dictionary:
 		"gas": [Vector2(s.x - 120, s.y - 150), 92.0], "brake": [Vector2(s.x - 300, s.y - 100), 72.0],
 		"hand": [Vector2(s.x - 285, s.y - 270), 62.0],
 	}
+
+func mute_at() -> Vector2:
+	return Vector2(size.x - 70, 100)
 
 func which(p: Vector2) -> String:
 	var found := ""
@@ -29,7 +33,10 @@ func which(p: Vector2) -> String:
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
-		if e.pressed:
+		if e.pressed and e.position.distance_to(mute_at()) < 48:
+			muted = not muted
+			AudioServer.set_bus_mute(0, muted)
+		elif e.pressed:
 			held[e.index] = which(e.position)
 		else:
 			held.erase(e.index)
@@ -59,4 +66,7 @@ func _draw() -> void:
 	if combo > 0:
 		text("ДРИФТ  %d" % int(combo), Vector2(size.x / 2, 90), 52, Color(1, 0.75, 0.2))
 	text("Очки: %d   Рекорд: %d" % [score, best], Vector2(170, 40), 24)
+	draw_circle(mute_at(), 40, Color(0, 0, 0, 0.32))
+	draw_arc(mute_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
+	text("тихо" if muted else "звук", mute_at() + Vector2(0, 7), 22, Color(1, 0.5, 0.4) if muted else Color.WHITE)
 	text("%d FPS" % fps, Vector2(size.x - 70, 40), 22)
