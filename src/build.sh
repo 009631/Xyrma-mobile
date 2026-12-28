@@ -1,0 +1,3 @@
+#!/bin/sh
+# Собирает игру в один HTML-файл. Порядок частей важен.
+cd "$(dirname "$0")" && cat a_head.html b_core.js c_world.js d1_cars.js d2_cars.js d3_parts.js e1_city.js e2_zones.js e3_zones.js e4_zones.js e6_park.js e7_terrain.js e7b_mountains.js e8_interiors.js e5_build.js f1_game.js g_io.js h0_runners.js h0b_stunt.js h0c_enduro.js h0d_env.js h0e_events.js h0f_minimap.js h0g_nav.js h0h_camera.js h0i_map.js h0j_shell.js h0k_vehicles.js h0l_foot.js h0m_weapons.js h0n_phys.js h0o_saves.js h0p_radio.js h0q_lights.js h0r_crash.js h0s_cheats.js h0t_drift.js h0u_parkour.js h1_game.js z_tail.html > ../xyrma-mobile.html

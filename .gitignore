@@ -1,0 +1,3 @@
+*.pem
+__pycache__/
+xyrma-mobile.html
