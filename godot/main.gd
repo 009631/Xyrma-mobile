@@ -4,11 +4,13 @@ const City := preload("res://city.gd")
 const Car := preload("res://car.gd")
 const Hud := preload("res://hud.gd")
 const Sound := preload("res://sound.gd")
+const Traffic := preload("res://traffic.gd")
 
 var city
 var car
 var hud
 var sound
+var traffic
 var cam: Camera3D
 var yaw := 0.0
 var idle := 0.0
@@ -68,6 +70,8 @@ func _ready() -> void:
 	add_child(fill)
 	city = City.new()
 	add_child(city)
+	traffic = Traffic.new()
+	add_child(traffic)
 	car = Car.new()
 	add_child(car)
 	car.pos = Vector2(-60, 0)
@@ -109,6 +113,8 @@ func _physics_process(dt: float) -> void:
 			print("t=%d v=%.1f beta=%.2f drift=%s pos=%v" % [frame, car.v, car.beta, car.drifting, car.pos])
 	car.drive(dt, st, gas, brake, hand)
 	var hit: float = car.collide(city.boxes)
+	traffic.step(dt, car.pos)
+	hit = maxf(hit, traffic.bump(car))
 	car.animate(dt, gas, brake)
 	car.mark()
 	follow(dt)

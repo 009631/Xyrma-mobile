@@ -97,7 +97,7 @@ func _ready() -> void:
 		m.uv1_world_triplanar = true
 		m.uv1_scale = Vector3.ONE / 12.0
 		walls.append(m)
-	var walk := mat(Color(0.52, 0.51, 0.5))
+	var walk := mat(Color(0.33, 0.3, 0.27))
 	walk.uv1_triplanar = true
 	walk.uv1_world_triplanar = true
 	walk.uv1_scale = Vector3.ONE / 4.0
