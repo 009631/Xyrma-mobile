@@ -1,0 +1,153 @@
+extends Node3D
+
+const City := preload("res://city.gd")
+const Car := preload("res://car.gd")
+const Hud := preload("res://hud.gd")
+
+var city
+var car
+var hud
+var cam: Camera3D
+var yaw := 0.0
+var idle := 0.0
+var shots := ""
+var frame := 0
+var next := 0
+
+func _ready() -> void:
+	var env := Environment.new()
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.2, 0.36, 0.68)
+	sm.sky_horizon_color = Color(0.9, 0.55, 0.38)
+	sm.ground_horizon_color = Color(0.6, 0.45, 0.4)
+	var clouds := FastNoiseLite.new()
+	clouds.frequency = 0.008
+	clouds.fractal_octaves = 5
+	var ct := NoiseTexture2D.new()
+	ct.noise = clouds
+	ct.width = 1024
+	ct.height = 512
+	ct.seamless = true
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0, 0, 0))
+	ramp.set_color(1, Color(0.8, 0.6, 0.55))
+	ramp.set_offset(0, 0.45)
+	ct.color_ramp = ramp
+	sm.sky_cover = ct
+	sky.sky_material = sm
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.8
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.85, 0.65, 0.55)
+	env.fog_density = 0.0022
+	env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-24, -58, 0)
+	sun.light_color = Color(1.0, 0.86, 0.68)
+	sun.light_energy = 1.0
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 110
+	sun.shadow_blur = 1.6
+	add_child(sun)
+	city = City.new()
+	add_child(city)
+	car = Car.new()
+	add_child(car)
+	car.pos = Vector2(-60, 0)
+	add_child(car.skids())
+	cam = Camera3D.new()
+	cam.fov = 68
+	cam.far = 700
+	add_child(cam)
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	hud = Hud.new()
+	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(hud)
+	var f := FileAccess.open("user://best.txt", FileAccess.READ)
+	if f:
+		hud.best = f.get_as_text().to_int()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots="):
+			shots = arg.substr(8)
+	follow(1.0)
+
+func key(k: Key) -> bool:
+	return Input.is_physical_key_pressed(k)
+
+func _physics_process(dt: float) -> void:
+	var st := float(hud.down("right") or key(KEY_D) or key(KEY_RIGHT)) - float(hud.down("left") or key(KEY_A) or key(KEY_LEFT))
+	var gas := float(hud.down("gas") or key(KEY_W) or key(KEY_UP))
+	var brake := float(hud.down("brake") or key(KEY_S) or key(KEY_DOWN))
+	var hand: bool = hud.down("hand") or key(KEY_SPACE)
+	if shots != "":   # проверочный заезд: разгон, дрифт вправо, перекладка влево
+		frame += 1
+		gas = 1.0
+		st = 0.0 if frame < 110 else (1.0 if frame < 200 else -1.0)
+		hand = frame >= 110 and frame < 135
+		if frame % 30 == 0:
+			print("t=%d v=%.1f beta=%.2f drift=%s pos=%v" % [frame, car.v, car.beta, car.drifting, car.pos])
+	car.drive(dt, st, gas, brake, hand)
+	var hit: float = car.collide(city.boxes)
+	car.animate(dt, gas, brake)
+	car.mark()
+	follow(dt)
+	score(dt, hit)
+
+func score(dt: float, hit: float) -> void:
+	if car.drifting and absf(car.beta) > 0.22 and car.v > 5:
+		hud.combo += absf(car.beta) * car.v * dt * 8
+		idle = 0.0
+	elif hud.combo > 0:
+		idle += dt
+		if idle > 0.9:
+			hud.score += int(hud.combo)
+			hud.combo = 0.0
+			if hud.score > hud.best:
+				hud.best = hud.score
+				var f := FileAccess.open("user://best.txt", FileAccess.WRITE)
+				if f:
+					f.store_string(str(hud.best))
+	if hit > 5:
+		hud.combo = 0.0
+	hud.speed = int(Vector2(car.v, car.vl).length() * 3.6)
+	hud.fps = int(Engine.get_frames_per_second())
+
+func follow(dt: float) -> void:
+	var target: float = car.a
+	if car.drifting:
+		target = car.course + angle_difference(car.course, car.a) * 0.35
+	yaw = lerp_angle(yaw, target, minf(1.0, dt * 5.0))
+	var back := Vector3(cos(yaw), 0, sin(yaw))
+	var at: Vector3 = car.position
+	var eye := at - back * 7.2 + Vector3(0, 2.9, 0)
+	# камера не заходит в стены
+	for i in range(1, 11):
+		var p := at.lerp(eye, i / 10.0)
+		var blocked := false
+		for r in city.boxes:
+			if r.grow(0.4).has_point(Vector2(p.x, p.z)) and r.size.x > 2 and r.size.y > 2:
+				blocked = true
+		if blocked:
+			eye = at.lerp(eye, (i - 1) / 10.0) + Vector3(0, 1.5, 0)
+			break
+	cam.position = eye
+	cam.look_at(at + back * 2.0 + Vector3(0, 1.0, 0))
+
+func _process(_dt: float) -> void:
+	if shots != "" and next < 3 and frame >= [20, 180, 290][next]:
+		var n: int = [20, 180, 290][next]
+		next += 1
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s/%d.png" % [shots, n])
+	if shots != "" and frame > 320:
+		get_tree().quit()
