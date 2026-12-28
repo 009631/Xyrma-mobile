@@ -3,10 +3,12 @@ extends Node3D
 const City := preload("res://city.gd")
 const Car := preload("res://car.gd")
 const Hud := preload("res://hud.gd")
+const Sound := preload("res://sound.gd")
 
 var city
 var car
 var hud
+var sound
 var cam: Camera3D
 var yaw := 0.0
 var idle := 0.0
@@ -64,6 +66,8 @@ func _ready() -> void:
 	add_child(car)
 	car.pos = Vector2(-60, 0)
 	add_child(car.skids())
+	sound = Sound.new()
+	add_child(sound)
 	cam = Camera3D.new()
 	cam.fov = 68
 	cam.far = 700
@@ -102,6 +106,7 @@ func _physics_process(dt: float) -> void:
 	car.animate(dt, gas, brake)
 	car.mark()
 	follow(dt)
+	sound.update(dt, car.v, gas, absf(car.beta) if car.drifting else 0.0, hit)
 	score(dt, hit)
 
 func score(dt: float, hit: float) -> void:
@@ -143,6 +148,9 @@ func follow(dt: float) -> void:
 			break
 	cam.position = eye
 	cam.look_at(at + back * 2.0 + Vector3(0, 1.0, 0))
+	if OS.get_cmdline_user_args().has("--orbit"):
+		cam.position = at + Vector3(cos(frame * 0.05), 0.35, sin(frame * 0.05)) * 5.0
+		cam.look_at(at + Vector3(0, 0.6, 0))
 
 func _process(_dt: float) -> void:
 	if shots != "" and next < 3 and frame >= [20, 180, 290][next]:

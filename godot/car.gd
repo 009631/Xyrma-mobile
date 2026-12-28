@@ -1,4 +1,5 @@
 extends Node3D
+const Body := preload("res://body.gd")
 # Машина игрока: своя модель и физика. Дрифт перенесён из браузерной версии:
 # угол заноса следует за рулём и не превышает DRIFT_MAX, поэтому машину не раскручивает.
 
@@ -33,35 +34,6 @@ func mat(c: Color, rough := 0.5, metal := 0.0) -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
-# выдавливает боковой профиль (x, y) в объём шириной w; сверху чуть уже
-func shell(pts: PackedVector2Array, w: float, top_scale: float, m: Material) -> MeshInstance3D:
-	var lo := INF
-	var hi := -INF
-	for p in pts:
-		lo = minf(lo, p.y)
-		hi = maxf(hi, p.y)
-	var at := func(p: Vector2, s: float) -> Vector3:
-		var k := lerpf(1.0, top_scale, (p.y - lo) / (hi - lo))
-		return Vector3(p.x, p.y, s * w / 2 * k)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
-	for i in pts.size():
-		var p := pts[i]
-		var q := pts[(i + 1) % pts.size()]
-		for vert in [at.call(p, -1.0), at.call(q, -1.0), at.call(q, 1.0), at.call(p, -1.0), at.call(q, 1.0), at.call(p, 1.0)]:
-			st.add_vertex(vert)
-	var tris := Geometry2D.triangulate_polygon(pts)
-	for s in [-1.0, 1.0]:
-		for i in tris:
-			st.add_vertex(at.call(pts[i], s))
-	st.generate_normals()
-	var n := MeshInstance3D.new()
-	n.mesh = st.commit()
-	n.material_override = m
-	body.add_child(n)
-	return n
-
 func part(size: Vector3, at: Vector3, m: Material) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -77,14 +49,20 @@ func _ready() -> void:
 	var paint := mat(Color(0.8, 0.07, 0.12), 0.25, 0.45)
 	var glass := mat(Color(0.08, 0.12, 0.18), 0.1, 0.7)
 	var black := mat(Color(0.05, 0.05, 0.06), 0.7)
-	shell(PackedVector2Array([Vector2(-2.2, 0.35), Vector2(2.15, 0.35), Vector2(2.28, 0.62), Vector2(1.9, 0.8),
-		Vector2(0.75, 0.95), Vector2(-1.55, 0.98), Vector2(-2.22, 0.92)]), 1.86, 0.92, paint)
-	shell(PackedVector2Array([Vector2(-1.55, 0.95), Vector2(0.75, 0.93), Vector2(0.05, 1.38), Vector2(-0.95, 1.4)]), 1.68, 0.78, glass)
-	part(Vector3(1.05, 0.06, 1.34), Vector3(-0.46, 1.41, 0), paint)
-	part(Vector3(0.42, 0.07, 1.78), Vector3(-2.05, 1.16, 0), black)          # спойлер
-	for z in [-0.6, 0.6]:
-		part(Vector3(0.12, 0.2, 0.08), Vector3(-2.05, 1.03, z), black)
-	part(Vector3(4.3, 0.14, 1.9), Vector3(0, 0.36, 0), black)                  # пороги
+	Body.build(body, paint, glass, black)
+	part(Vector3(0.36, 0.05, 1.72), Vector3(-2.06, 1.19, 0), black)          # спойлер
+	for z in [-0.55, 0.55]:
+		part(Vector3(0.1, 0.22, 0.06), Vector3(-2.02, 1.08, z), black)
+	for z in [-0.92, 0.92]:
+		part(Vector3(0.14, 0.11, 0.24), Vector3(0.72, 1.01, z), paint)        # зеркала
+		part(Vector3(1.85, 0.12, 0.1), Vector3(0.02, 0.32, z * 0.95), black)  # пороги
+	part(Vector3(0.12, 0.16, 1.3), Vector3(2.29, 0.42, 0), black)             # решётка
+	part(Vector3(0.34, 0.14, 1.5), Vector3(-2.16, 0.42, 0), black)            # диффузор
+	for x in [1.42, -1.38]:
+		part(Vector3(0.92, 0.46, 1.36), Vector3(x, 0.56, 0), black)           # ниши арок
+	var chrome := mat(Color(0.8, 0.8, 0.85), 0.2, 1.0)
+	for z in [-0.45, -0.3]:
+		part(Vector3(0.2, 0.09, 0.09), Vector3(-2.3, 0.45, z), chrome)
 	var head := mat(Color(1, 0.96, 0.85))
 	head.emission_enabled = true
 	head.emission = Color(1, 0.95, 0.8)
@@ -92,8 +70,8 @@ func _ready() -> void:
 	tail.emission_enabled = true
 	tail.emission = Color(1, 0, 0)
 	for z in [-0.62, 0.62]:
-		part(Vector3(0.1, 0.12, 0.42), Vector3(2.22, 0.66, z), head)
-		part(Vector3(0.08, 0.13, 0.5), Vector3(-2.23, 0.78, z), tail)
+		part(Vector3(0.12, 0.07, 0.34), Vector3(2.19, 0.62, z * 0.72), head)
+		part(Vector3(0.08, 0.1, 0.42), Vector3(-2.25, 0.8, z * 0.95), tail)
 	var tyre := CylinderMesh.new()
 	tyre.top_radius = 0.37
 	tyre.bottom_radius = 0.37
@@ -103,7 +81,7 @@ func _ready() -> void:
 	rim.top_radius = 0.23
 	rim.bottom_radius = 0.23
 	rim.height = 0.32
-	rim.radial_segments = 10
+	rim.radial_segments = 16
 	rim.material = mat(Color(0.75, 0.76, 0.8), 0.25, 0.9)
 	for x in [1.42, -1.38]:
 		for z in [-0.88, 0.88]:
@@ -116,12 +94,15 @@ func _ready() -> void:
 				n.mesh = m
 				n.rotation.x = PI / 2
 				spin.add_child(n)
-			var spoke := MeshInstance3D.new()
-			var sm := BoxMesh.new()
-			sm.size = Vector3(0.4, 0.07, 0.33)
-			sm.material = black
-			spoke.mesh = sm
-			spin.add_child(spoke)
+			for i in 5:
+				var spoke := MeshInstance3D.new()
+				var sm := BoxMesh.new()
+				sm.size = Vector3(0.21, 0.055, 0.34)
+				sm.material = black
+				spoke.mesh = sm
+				spoke.rotation.z = TAU * i / 5
+				spoke.position = Vector3(cos(spoke.rotation.z), sin(spoke.rotation.z), 0) * 0.11
+				spin.add_child(spoke)
 			add_child(pivot)
 			wheels.append(spin)
 			if x > 0:
