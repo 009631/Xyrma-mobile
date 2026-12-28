@@ -1,5 +1,6 @@
 extends Node3D
 const Body := preload("res://body.gd")
+const Shapes := preload("res://shapes.gd")
 # Машина игрока: своя модель и физика. Дрифт перенесён из браузерной версии:
 # угол заноса следует за рулём и не превышает DRIFT_MAX, поэтому машину не раскручивает.
 
@@ -20,6 +21,7 @@ var wheels: Array[Node3D] = []
 var front: Array[Node3D] = []
 var body: Node3D
 var roll := 0.0
+var spec: Dictionary = Shapes.CARS[0]
 var pitch := 0.0
 var smoke: Array[CPUParticles3D] = []
 var skid: MultiMesh
@@ -43,18 +45,21 @@ func part(size: Vector3, at: Vector3, m: Material) -> void:
 	n.position = at
 	body.add_child(n)
 
-func _ready() -> void:
-	body = Node3D.new()
-	add_child(body)
-	var paint := mat(Color(0.8, 0.07, 0.12), 0.25, 0.45)
+func build(index: int, color: Color) -> void:
+	spec = Shapes.CARS[index]
+	for n in body.get_children():
+		body.remove_child(n)
+		n.queue_free()
+	var paint := mat(color, 0.25, 0.45)
 	var glass := mat(Color(0.08, 0.12, 0.18), 0.1, 0.7)
 	var black := mat(Color(0.05, 0.05, 0.06), 0.7)
-	Body.build(body, paint, glass, black)
-	part(Vector3(0.36, 0.05, 1.72), Vector3(-2.06, 1.19, 0), black)          # спойлер
-	for z in [-0.55, 0.55]:
-		part(Vector3(0.1, 0.22, 0.06), Vector3(-2.02, 1.08, z), black)
+	Body.build(body, paint, glass, black, spec)
+	if spec.spoiler:
+		part(Vector3(0.36, 0.05, 1.72), Vector3(-2.06, 1.19, 0), black)
+		for z in [-0.55, 0.55]:
+			part(Vector3(0.1, 0.22, 0.06), Vector3(-2.02, 1.08, z), black)
 	for z in [-0.92, 0.92]:
-		part(Vector3(0.14, 0.11, 0.24), Vector3(0.72, 1.01, z), paint)        # зеркала
+		part(Vector3(0.14, 0.11, 0.24), Vector3(spec.mirror.x, spec.mirror.y, z), paint)        # зеркала
 		part(Vector3(1.85, 0.12, 0.1), Vector3(0.02, 0.32, z * 0.95), black)  # пороги
 	part(Vector3(0.12, 0.16, 1.3), Vector3(2.29, 0.42, 0), black)             # решётка
 	part(Vector3(0.34, 0.14, 1.5), Vector3(-2.16, 0.42, 0), black)            # диффузор
@@ -70,8 +75,14 @@ func _ready() -> void:
 	tail.emission_enabled = true
 	tail.emission = Color(1, 0, 0)
 	for z in [-0.62, 0.62]:
-		part(Vector3(0.12, 0.07, 0.34), Vector3(2.19, 0.62, z * 0.72), head)
-		part(Vector3(0.08, 0.1, 0.42), Vector3(-2.25, 0.8, z * 0.95), tail)
+		part(Vector3(0.12, 0.07, 0.34), Vector3(2.19, spec.head, z * 0.72), head)
+		part(Vector3(0.08, 0.1, 0.42), Vector3(-2.25, spec.tail, z * 0.95), tail)
+
+func _ready() -> void:
+	body = Node3D.new()
+	add_child(body)
+	build(0, Shapes.COLORS[0])
+	var black := mat(Color(0.05, 0.05, 0.06), 0.7)
 	var tyre := CylinderMesh.new()
 	tyre.top_radius = 0.37
 	tyre.bottom_radius = 0.37
@@ -192,14 +203,14 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
 		drifting = true
 		rate = 0.0
-	if drifting and (speed < 5 or absf(beta) > 1.2 or (absf(steer) < 0.2 and absf(beta) < 0.07)):
+	if drifting and (speed < 5 or absf(beta) > 1.3 or (absf(steer) < 0.2 and absf(beta) < 0.07)):
 		drifting = false
 	var acc := 0.0
 	if drifting:
-		var want := 0.0 if absf(steer) < 0.1 else steer * DRIFT_MAX * (1.0 if gas > 0.3 or hand else 0.45)
+		var want := 0.0 if absf(steer) < 0.1 else steer * float(spec.angle) * (1.0 if gas > 0.3 or hand else 0.45)
 		rate += clampf(clampf((want - beta) * 4.5, -2.4, 2.4) - rate, -13 * dt, 13 * dt)
 		var b := beta + rate * dt
-		var bend := clampf(b / DRIFT_MAX, -1, 1)
+		var bend := clampf(b / float(spec.angle), -1, 1)
 		var turn := clampf(10 * bend / maxf(speed, 10), -0.85, 0.85)
 		acc = gas * 2.3 - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
 		if gas > 0.5 and speed < 11 and not hand and brake < 0.1:
@@ -215,7 +226,7 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		beta = b
 	else:
 		if gas > 0:
-			acc = 11.0 * (1.0 - clampf(v / TOP, 0, 1) * 0.85)
+			acc = 11.0 * float(spec.power) * (1.0 - clampf(v / float(spec.top), 0, 1) * 0.85)
 			if v < 0:
 				acc = 18.0
 		if brake > 0:

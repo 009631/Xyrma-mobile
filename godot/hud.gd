@@ -1,4 +1,5 @@
 extends Control
+const Shapes := preload("res://shapes.gd")
 # Сенсорные кнопки, спидометр и очки дрифта.
 
 var held := {}            # палец -> кнопка
@@ -8,6 +9,13 @@ var best := 0
 var combo := 0.0
 var fps := 0
 var muted := false
+var garage := false
+var shown := 0          # машина на витрине
+var owned := [0]
+var current := 0
+var paint := 0
+var bank := 0
+signal changed
 
 func buttons() -> Dictionary:
 	var s := size
@@ -31,8 +39,47 @@ func which(p: Vector2) -> String:
 			found = k
 	return found
 
+func garage_at() -> Vector2:
+	return Vector2(size.x - 180, 100)
+
+func action_rect() -> Rect2:
+	return Rect2(size.x / 2 - 170, size.y - 100, 340, 76)
+
+func swatch(i: int) -> Vector2:
+	return Vector2(size.x / 2 + (i - 3) * 82.0, size.y - 150)
+
+func tap_garage(p: Vector2) -> void:
+	var cars: Array = Shapes.CARS
+	if p.distance_to(Vector2(90, size.y * 0.64)) < 80:
+		shown = (shown + cars.size() - 1) % cars.size()
+	elif p.distance_to(Vector2(size.x - 90, size.y * 0.64)) < 80:
+		shown = (shown + 1) % cars.size()
+	elif action_rect().has_point(p):
+		if shown in owned:
+			current = shown
+			garage = false
+		elif bank >= cars[shown].price:
+			bank -= cars[shown].price
+			owned.append(shown)
+			current = shown
+	else:
+		for i in Shapes.COLORS.size():
+			if p.distance_to(swatch(i)) < 40:
+				paint = i
+	changed.emit()
+
 func _input(e: InputEvent) -> void:
-	if e is InputEventScreenTouch:
+	if e is InputEventScreenTouch and garage:
+		if e.pressed:
+			tap_garage(e.position)
+	elif e is InputEventScreenDrag and garage:
+		pass
+	elif e is InputEventScreenTouch and e.pressed and e.position.distance_to(garage_at()) < 48:
+		garage = true
+		shown = current
+		held.clear()
+		changed.emit()
+	elif e is InputEventScreenTouch:
 		if e.pressed and e.position.distance_to(mute_at()) < 48:
 			muted = not muted
 			AudioServer.set_bus_mute(0, muted)
@@ -55,7 +102,36 @@ func text(t: String, at: Vector2, px: int, c := Color.WHITE) -> void:
 	draw_string_outline(f, at - Vector2(w / 2, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 8, Color(0, 0, 0, 0.6))
 	draw_string(f, at - Vector2(w / 2, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, px, c)
 
+func draw_garage() -> void:
+	var c: Dictionary = Shapes.CARS[shown]
+	text("ГАРАЖ", Vector2(size.x / 2, 56), 40)
+	text("Очки: %d" % bank, Vector2(size.x / 2, 98), 28, Color(1, 0.75, 0.2))
+	text(c.name, Vector2(size.x / 2, 150), 46)
+	var stats := [["Разгон", (c.power - 0.7) / 0.8], ["Скорость", (c.top - 30.0) / 34.0], ["Угол дрифта", (c.angle - 0.6) / 0.45]]
+	for i in 3:
+		var y := 190.0 + i * 34
+		text(stats[i][0], Vector2(120, y + 8), 22)
+		draw_rect(Rect2(210, y - 8, 200, 16), Color(0, 0, 0, 0.45))
+		draw_rect(Rect2(210, y - 8, 200 * clampf(stats[i][1], 0, 1), 16), Color(1, 0.75, 0.2))
+	for side in [[90.0, "◀"], [size.x - 90, "▶"]]:
+		var at := Vector2(side[0], size.y * 0.64)
+		draw_circle(at, 62, Color(0, 0, 0, 0.4))
+		text(side[1], at + Vector2(0, 14), 40)
+	for i in Shapes.COLORS.size():
+		draw_circle(swatch(i), 30, Shapes.COLORS[i])
+		draw_arc(swatch(i), 34, 0, TAU, 32, Color.WHITE if i == paint else Color(0, 0, 0, 0.5), 5 if i == paint else 2, true)
+	var mine := shown in owned
+	var can: bool = mine or bank >= c.price
+	draw_rect(action_rect(), Color(0.95, 0.6, 0.1, 0.92) if can else Color(0.2, 0.2, 0.22, 0.85))
+	text("ПОЕХАЛИ" if mine else ("КУПИТЬ за %d" % c.price if can else "Нужно %d очков" % c.price), action_rect().get_center() + Vector2(0, 11), 32)
+
 func _draw() -> void:
+	if garage:
+		draw_garage()
+		return
+	draw_circle(garage_at(), 40, Color(0, 0, 0, 0.32))
+	draw_arc(garage_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
+	text("гараж", garage_at() + Vector2(0, 7), 20)
 	var labels := {"left": "◀", "right": "▶", "gas": "ГАЗ", "brake": "ТОРМОЗ", "hand": "РУЧНИК"}
 	for k in buttons():
 		var b: Array = buttons()[k]

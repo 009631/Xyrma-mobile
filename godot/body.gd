@@ -4,16 +4,6 @@ extends RefCounted
 const AXLES := [1.42, -1.38]
 const ARCH := 0.47
 
-# x, полуширина, низ, плечо, верх по центру
-const HULL := [
-	[-2.25, 0.80, 0.46, 0.86, 0.94], [-2.05, 0.91, 0.34, 0.95, 1.01], [-1.40, 0.97, 0.30, 0.97, 1.00],
-	[-0.55, 0.91, 0.30, 0.92, 0.97], [0.40, 0.90, 0.30, 0.89, 0.95], [1.10, 0.96, 0.30, 0.86, 0.91],
-	[1.75, 0.93, 0.30, 0.76, 0.81], [2.10, 0.85, 0.34, 0.65, 0.69], [2.30, 0.68, 0.42, 0.55, 0.57]]
-# x, полуширина низа стёкол, полуширина крыши, высота низа, высота крыши
-const CABIN := [
-	[-1.65, 0.70, 0.62, 0.94, 0.99], [-1.00, 0.76, 0.58, 0.93, 1.33], [-0.55, 0.78, 0.60, 0.92, 1.42],
-	[0.00, 0.78, 0.59, 0.91, 1.39], [0.85, 0.74, 0.66, 0.90, 0.94]]
-
 static func at(table: Array, x: float) -> Array:
 	if x <= table[0][0]:
 		return table[0]
@@ -48,7 +38,9 @@ static func begin() -> SurfaceTool:
 	st.set_smooth_group(0)
 	return st
 
-static func build(parent: Node3D, paint: Material, glass: Material, black: Material) -> void:
+static func build(parent: Node3D, paint: Material, glass: Material, black: Material, shape: Dictionary) -> void:
+	var hull: Array = shape.hull
+	var cabin: Array = shape.cabin
 	var xs: Array[float] = []
 	var x := -2.25
 	while x < 2.3:
@@ -57,7 +49,7 @@ static func build(parent: Node3D, paint: Material, glass: Material, black: Mater
 	xs.append(2.3)
 	var rings := []
 	for px in xs:
-		var s := at(HULL, px)
+		var s := at(hull, px)
 		var w: float = s[1]
 		var low: float = s[2]
 		for ax in AXLES:
@@ -85,9 +77,9 @@ static func build(parent: Node3D, paint: Material, glass: Material, black: Mater
 	commit(under, black, parent)
 	# салон: стёкла и крыша
 	var cab := []
-	var cx := -1.65
-	while cx < 0.86:
-		var c := at(CABIN, cx)
+	var cx: float = cabin[0][0]
+	while cx < cabin[cabin.size() - 1][0] + 0.01:
+		var c := at(cabin, cx)
 		cab.append([Vector3(cx, c[3], c[1]), Vector3(cx, lerpf(c[3], c[4], 0.93), c[2] + 0.02), Vector3(cx, c[4], c[2] * 0.8),
 			Vector3(cx, c[4] + 0.025, 0), Vector3(cx, c[4], -c[2] * 0.8), Vector3(cx, lerpf(c[3], c[4], 0.93), -c[2] - 0.02), Vector3(cx, c[3], -c[1])])
 		cx += 0.125
@@ -96,7 +88,7 @@ static func build(parent: Node3D, paint: Material, glass: Material, black: Mater
 	for i in cab.size() - 1:
 		var mx: float = cab[i][0].x
 		for j in 6:
-			var painted: bool = (j >= 1 and j <= 4 and mx > -1.0 and mx < -0.05)
+			var painted: bool = (j >= 1 and j <= 4 and mx > shape.roof[0] and mx < shape.roof[1])
 			quad(roof if painted else win, cab[i][j], cab[i + 1][j], cab[i + 1][j + 1], cab[i][j + 1])
 	commit(win, glass, parent)
 	commit(roof, paint, parent)

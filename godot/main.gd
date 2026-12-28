@@ -4,6 +4,7 @@ const City := preload("res://city.gd")
 const Car := preload("res://car.gd")
 const Hud := preload("res://hud.gd")
 const Sound := preload("res://sound.gd")
+const Shapes := preload("res://shapes.gd")
 const Traffic := preload("res://traffic.gd")
 
 var city
@@ -13,6 +14,7 @@ var sound
 var traffic
 var cam: Camera3D
 var yaw := 0.0
+var spin := 0.0
 var idle := 0.0
 var shots := ""
 var frame := 0
@@ -91,19 +93,79 @@ func _ready() -> void:
 	var f := FileAccess.open("user://best.txt", FileAccess.READ)
 	if f:
 		hud.best = f.get_as_text().to_int()
+	hud.bank = hud.best     # прежний рекорд идёт в счёт первой покупки
+	var g := FileAccess.open("user://garage.json", FileAccess.READ)
+	if g:
+		var d = JSON.parse_string(g.get_as_text())
+		if d is Dictionary:
+			hud.bank = int(d.bank)
+			hud.current = int(d.current)
+			hud.paint = int(d.paint)
+			hud.owned = d.owned.map(func(x): return int(x))
+	car.build(hud.current, Shapes.COLORS[hud.paint])
+	hud.changed.connect(on_garage)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots="):
 			shots = arg.substr(8)
 	follow(1.0)
 
+func on_garage() -> void:
+	if hud.garage:
+		bank_combo()
+		car.build(hud.shown, Shapes.COLORS[hud.paint])
+		for p in car.smoke:
+			p.emitting = false
+		sound.update(1.0, 0, 0, 0, 0)
+	else:
+		car.build(hud.current, Shapes.COLORS[hud.paint])
+		car.v = 0.0
+		car.vl = 0.0
+		car.drifting = false
+		yaw = car.a
+	save_garage()
+
+func save_garage() -> void:
+	var g := FileAccess.open("user://garage.json", FileAccess.WRITE)
+	if g:
+		g.store_string(JSON.stringify({"bank": hud.bank, "current": hud.current, "paint": hud.paint, "owned": hud.owned}))
+
+func bank_combo() -> void:
+	if hud.combo <= 0:
+		return
+	hud.score += int(hud.combo)
+	hud.bank += int(hud.combo)
+	hud.combo = 0.0
+	if hud.score > hud.best:
+		hud.best = hud.score
+		var f := FileAccess.open("user://best.txt", FileAccess.WRITE)
+		if f:
+			f.store_string(str(hud.best))
+	save_garage()
+
 func key(k: Key) -> bool:
 	return Input.is_physical_key_pressed(k)
 
 func _physics_process(dt: float) -> void:
+	if hud.garage:     # пауза: камера облетает машину
+		spin += dt * 0.6
+		if shots != "":
+			frame += 1
+		var at: Vector3 = car.position
+		cam.position = at + Vector3(cos(spin) * 6.0, 1.9, sin(spin) * 6.0)
+		cam.look_at(at + Vector3(0, 0.55, 0))
+		return
 	var st := float(hud.down("right") or key(KEY_D) or key(KEY_RIGHT)) - float(hud.down("left") or key(KEY_A) or key(KEY_LEFT))
 	var gas := float(hud.down("gas") or key(KEY_W) or key(KEY_UP))
 	var brake := float(hud.down("brake") or key(KEY_S) or key(KEY_DOWN))
 	var hand: bool = hud.down("hand") or key(KEY_SPACE)
+	if shots != "" and OS.get_cmdline_user_args().has("--garage") and frame == 5:
+		hud.bank = 4000
+		hud.tap_garage(Vector2.ZERO)
+		hud.garage = true
+		hud.shown = 1
+		hud.changed.emit()
+		frame = 6
+		return
 	if shots != "":   # проверочный заезд: разгон, дрифт вправо, перекладка влево
 		frame += 1
 		gas = 1.0
@@ -128,13 +190,7 @@ func score(dt: float, hit: float) -> void:
 	elif hud.combo > 0:
 		idle += dt
 		if idle > 0.9:
-			hud.score += int(hud.combo)
-			hud.combo = 0.0
-			if hud.score > hud.best:
-				hud.best = hud.score
-				var f := FileAccess.open("user://best.txt", FileAccess.WRITE)
-				if f:
-					f.store_string(str(hud.best))
+			bank_combo()
 	if hit > 5:
 		hud.combo = 0.0
 	hud.speed = int(Vector2(car.v, car.vl).length() * 3.6)
@@ -158,6 +214,14 @@ func follow(dt: float) -> void:
 		if blocked:
 			eye = at.lerp(eye, (i - 1) / 10.0) + Vector3(0, 1.5, 0)
 			break
+	for r in city.boxes:
+		var g: Rect2 = r.grow(1.3)
+		var p := Vector2(eye.x, eye.z)
+		if r.size.x > 2 and r.size.y > 2 and g.has_point(p):
+			var push := [Vector2(g.position.x, p.y), Vector2(g.end.x, p.y), Vector2(p.x, g.position.y), Vector2(p.x, g.end.y)]
+			push.sort_custom(func(m, n): return m.distance_squared_to(p) < n.distance_squared_to(p))
+			eye.x = push[0].x
+			eye.z = push[0].y
 	cam.position = eye
 	cam.look_at(at + back * 2.0 + Vector3(0, 1.0, 0))
 	if OS.get_cmdline_user_args().has("--orbit"):

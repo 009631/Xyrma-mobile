@@ -2,6 +2,7 @@ extends Node3D
 # Трафик: машины едут по правой полосе, плавно поворачивают на перекрёстках и тормозят перед помехой.
 
 const Body := preload("res://body.gd")
+const Shapes := preload("res://shapes.gd")
 const CELL := 70.0
 const HALF := 210.0
 const LANE := 3.8
@@ -73,7 +74,7 @@ func block(parent: Node3D, size: Vector3, at: Vector3, m: Material) -> void:
 
 func model(paint: Material, glass: Material, black: Material, tail: Material) -> Node3D:
 	var car := Node3D.new()
-	Body.build(car, paint, glass, black)
+	Body.build(car, paint, glass, black, Shapes.CARS[rng.randi() % 3])
 	for x in [1.42, -1.38]:
 		block(car, Vector3(0.92, 0.46, 1.36), Vector3(x, 0.56, 0), black)
 		var tyre := CylinderMesh.new()
