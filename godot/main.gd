@@ -253,7 +253,7 @@ func score(dt: float, hit: float) -> void:
 		var fresh := clampf(1.0 - (absf(turned) / TAU - 1.0) * 0.6, 0.1, 1.0)
 		if fresh < 0.5:
 			mission.say("Крутишься на месте — смени сторону")
-		var pts: float = absf(car.beta) * car.v * dt * 8 * fresh
+		var pts: float = absf(car.beta) * car.v * dt * 8 * fresh * (1.0 + 0.3 * car.tune.drift)
 		hud.combo += pts
 		hud.gained += pts
 		idle = 0.0

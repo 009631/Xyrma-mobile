@@ -25,13 +25,13 @@ var spec: Dictionary = Shapes.CARS[0]
 var tune := {"motor": 0, "drift": 0, "neon": 0}
 
 func power() -> float:
-	return float(spec.power) * (1.0 + 0.12 * tune.motor)
+	return float(spec.power) * (1.0 + 0.3 * tune.motor)
 
 func top_speed() -> float:
-	return float(spec.top) + 4.0 * tune.motor
+	return float(spec.top) + 8.0 * tune.motor
 
 func max_angle() -> float:
-	return float(spec.angle) + 0.06 * tune.drift
+	return minf(float(spec.angle) + 0.12 * tune.drift, 1.22)
 var pitch := 0.0
 var puffs: MultiMesh
 var puff_at: Array[Vector3] = []
@@ -256,14 +256,15 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	var acc := 0.0
 	if drifting:
 		var want := 0.0 if absf(steer) < 0.1 else steer * max_angle() * (1.0 if gas > 0.3 or hand else 0.45)
-		rate += clampf(clampf((want - beta) * 4.5, -2.4, 2.4) - rate, -13 * dt, 13 * dt)
+		var quick: float = 1.0 + 0.22 * tune.drift     # комплект ускоряет перекладку
+		rate += clampf(clampf((want - beta) * 4.5, -2.4 * quick, 2.4 * quick) - rate, -13 * quick * dt, 13 * quick * dt)
 		var b := beta + rate * dt
 		var bend := clampf(b / max_angle(), -1, 1)
 		var turn := clampf(10 * bend / maxf(speed, 10), -0.85, 0.85)
-		acc = gas * 2.3 - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
+		acc = gas * (2.3 + 1.1 * tune.motor) - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
 		if gas > 0.5 and speed < 11 and not hand and brake < 0.1:
 			acc = maxf(acc, 0.8)
-		if speed > 23:
+		if speed > 23 + 4 * tune.motor:     # мотор поднимает скорость в заносе
 			acc = minf(acc, -2)
 		var nv := maxf(0, speed + acc * dt)
 		course = a - beta + turn * dt
