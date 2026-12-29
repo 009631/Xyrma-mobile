@@ -23,6 +23,8 @@ var face := 0.0
 var stride := 0.0
 var cam: Camera3D
 var yaw := 0.0
+var environment: Environment
+var slow := 0.0
 var turned := 0.0
 var last_course := 0.0
 var spin := 0.0
@@ -59,6 +61,11 @@ func _ready() -> void:
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.8
+	env.glow_enabled = true
+	env.glow_intensity = 0.7
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.0
+	environment = env
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.85, 0.65, 0.55)
 	env.fog_density = 0.0022
@@ -121,6 +128,7 @@ func _ready() -> void:
 			hud.current = int(d.current)
 			hud.paint = int(d.paint)
 			hud.owned = d.owned.map(func(x): return int(x))
+			hud.slider = d.get("slider", true)
 			for key in d.get("tune", {}):
 				hud.tune[key] = int(d.tune[key])
 	car.tune = hud.tune
@@ -150,7 +158,7 @@ func on_garage() -> void:
 func save_garage() -> void:
 	var g := FileAccess.open("user://garage.json", FileAccess.WRITE)
 	if g:
-		g.store_string(JSON.stringify({"bank": hud.bank, "current": hud.current, "paint": hud.paint, "owned": hud.owned, "tune": hud.tune}))
+		g.store_string(JSON.stringify({"bank": hud.bank, "current": hud.current, "paint": hud.paint, "owned": hud.owned, "tune": hud.tune, "slider": hud.slider}))
 
 func bank_combo() -> void:
 	if hud.combo <= 0:
@@ -178,6 +186,8 @@ func _physics_process(dt: float) -> void:
 		cam.look_at(at + Vector3(0, 0.55, 0))
 		return
 	var st := float(hud.down("right") or key(KEY_D) or key(KEY_RIGHT)) - float(hud.down("left") or key(KEY_A) or key(KEY_LEFT))
+	if hud.slider and hud.axis() != 0:
+		st = hud.axis()
 	var gas := float(hud.down("gas") or key(KEY_W) or key(KEY_UP))
 	var brake := float(hud.down("brake") or key(KEY_S) or key(KEY_DOWN))
 	var hand: bool = hud.down("hand") or key(KEY_SPACE)
@@ -319,11 +329,11 @@ func follow(dt: float) -> void:
 		return
 	var target: float = car.a
 	if car.drifting:
-		target = car.course + angle_difference(car.course, car.a) * 0.35
-	yaw = lerp_angle(yaw, target, minf(1.0, dt * 5.0))
+		target = car.course + angle_difference(car.course, car.a) * 0.22
+	yaw = lerp_angle(yaw, target, 1.0 - exp(-dt * 4.2))
 	var back := Vector3(cos(yaw), 0, sin(yaw))
 	var at: Vector3 = car.position
-	var eye := at - back * 7.2 + Vector3(0, 2.9, 0)
+	var eye := at - back * 6.8 + Vector3(0, 2.5, 0)
 	# камера не заходит в стены
 	for i in range(1, 11):
 		var p := at.lerp(eye, i / 10.0)
@@ -342,13 +352,18 @@ func follow(dt: float) -> void:
 			push.sort_custom(func(m, n): return m.distance_squared_to(p) < n.distance_squared_to(p))
 			eye.x = push[0].x
 			eye.z = push[0].y
+	cam.fov = lerpf(cam.fov, 66.0 + clampf(absf(car.v) / 45.0, 0, 1) * 12.0, minf(1.0, dt * 3.0))
 	cam.position = eye
 	cam.look_at(at + back * 2.0 + Vector3(0, 1.0, 0))
 	if OS.get_cmdline_user_args().has("--orbit"):
 		cam.position = at + Vector3(cos(frame * 0.05), 0.35, sin(frame * 0.05)) * 5.0
 		cam.look_at(at + Vector3(0, 0.6, 0))
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
+	if shots == "" and environment.glow_enabled and Time.get_ticks_msec() > 6000:
+		slow = slow + dt if Engine.get_frames_per_second() < 27 else 0.0
+		if slow > 4.0:
+			environment.glow_enabled = false
 	if shots != "" and next < 3 and frame >= [20, 180, 290][next]:
 		var n: int = [20, 180, 290][next]
 		next += 1

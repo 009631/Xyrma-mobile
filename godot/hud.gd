@@ -9,6 +9,9 @@ var best := 0
 var combo := 0.0
 var fps := 0
 var muted := false
+var slider := true       # руль ползунком, иначе две кнопки
+var steer_finger := -1
+var steer_x := 0.0
 var garage := false
 var shown := 0          # машина на витрине
 var owned := [0]
@@ -91,6 +94,11 @@ func tune_price(i: int) -> int:
 	return 5000 if TUNES[i][0] == "neon" else 3000 * (tune[TUNES[i][0]] + 1)
 
 func tap_garage(p: Vector2) -> void:
+	if mode_rect().has_point(p):
+		slider = not slider
+		steer_finger = -1
+		changed.emit()
+		return
 	for i in 3:
 		if tune_rect(i).has_point(p):
 			var key: String = TUNES[i][0]
@@ -118,7 +126,32 @@ func tap_garage(p: Vector2) -> void:
 				paint = i
 	changed.emit()
 
+func pad() -> Rect2:
+	return Rect2(30, size.y - 210, 400, 170)
+
+func axis() -> float:
+	return steer_x if steer_finger >= 0 else 0.0
+
+func pad_value(x: float) -> float:
+	var v := clampf((x - pad().get_center().x) / 140.0, -1, 1)
+	return signf(v) * pow(absf(v), 1.25)
+
+func mode_rect() -> Rect2:
+	return Rect2(24, 24, 280, 56)
+
 func _input(e: InputEvent) -> void:
+	if slider and not garage:
+		if e is InputEventScreenTouch:
+			if e.pressed and pad().grow(40).has_point(e.position):
+				steer_finger = e.index
+				steer_x = pad_value(e.position.x)
+				return
+			if not e.pressed and e.index == steer_finger:
+				steer_finger = -1
+				return
+		elif e is InputEventScreenDrag and e.index == steer_finger:
+			steer_x = pad_value(e.position.x)
+			return
 	if e is InputEventScreenTouch and garage:
 		if e.pressed:
 			tap_garage(e.position)
@@ -173,6 +206,8 @@ func draw_garage() -> void:
 		draw_rect(r, Color(0.95, 0.6, 0.1, 0.85) if not full and bank >= tune_price(i) else Color(0, 0, 0, 0.55))
 		var t: String = "%s %d/%d" % [TUNES[i][1], lvl, TUNES[i][2]]
 		text(t + ("  ✓" if full else "  · %d" % tune_price(i)), r.get_center() + Vector2(0, 8), 22)
+	draw_rect(mode_rect(), Color(0, 0, 0, 0.55))
+	text("Руль: ползунок" if slider else "Руль: кнопки", mode_rect().get_center() + Vector2(0, 8), 24)
 	for side in [[90.0, "◀"], [size.x - 90, "▶"]]:
 		var at := Vector2(side[0], size.y * 0.64)
 		draw_circle(at, 62, Color(0, 0, 0, 0.4))
@@ -199,7 +234,17 @@ func _draw() -> void:
 	var labels := {"left": "◀", "right": "▶", "gas": "ГАЗ", "brake": "ТОРМОЗ", "hand": "РУЧНИК"}
 	if foot:
 		labels.merge({"gas": "ВПЕРЁД", "brake": "НАЗАД", "hand": "БЕГ"}, true)
+	if slider:
+		var r := pad()
+		var c := r.get_center()
+		draw_rect(r, Color(0, 0, 0, 0.26))
+		draw_rect(r, Color(1, 1, 1, 0.4), false, 3)
+		text("◀", Vector2(r.position.x + 36, c.y + 12), 34, Color(1, 1, 1, 0.6))
+		text("▶", Vector2(r.end.x - 36, c.y + 12), 34, Color(1, 1, 1, 0.6))
+		draw_circle(c + Vector2(axis() * 140.0, 0), 56, Color(1, 1, 1, 0.45 if steer_finger >= 0 else 0.25))
 	for k in buttons():
+		if slider and k in ["left", "right"]:
+			continue
 		var b: Array = buttons()[k]
 		draw_circle(b[0], b[1], Color(1, 1, 1, 0.38) if down(k) else Color(0, 0, 0, 0.32))
 		draw_arc(b[0], b[1], 0, TAU, 48, Color(1, 1, 1, 0.55), 3, true)

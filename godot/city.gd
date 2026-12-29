@@ -80,6 +80,94 @@ func contact_shade(pos: Vector3, w: float, d: float) -> void:
 	n.position = pos
 	add_child(n)
 
+func glowing(c: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	return m
+
+func decorate(rng: RandomNumberGenerator) -> void:
+	var shop := glowing(Color(0.85, 0.62, 0.32), 0.45)
+	var dark := mat(Color(0.09, 0.09, 0.11), 0.5, 0.4)
+	var neons := []
+	for c in [Color(1, 0.15, 0.6), Color(0.1, 0.85, 1), Color(0.55, 0.3, 1), Color(1, 0.55, 0.05), Color(0.2, 1, 0.45)]:
+		neons.append(glowing(c, 2.2))
+	var batch := {}
+	var put := func(size: Vector3, at: Vector3, m: Material) -> void:
+		if not batch.has(m):
+			var list: Array[Transform3D] = []
+			batch[m] = list
+		batch[m].append(Transform3D(Basis().scaled(size), at))
+	for r in boxes.duplicate():
+		if r.size.x < 3 or r.size.y < 3 or r.size.x > 30:
+			continue
+		var c: Vector2 = r.get_center()
+		var w: float = r.size.x
+		var d: float = r.size.y
+		put.call(Vector3(w + 0.12, 2.6, d + 0.12), Vector3(c.x, 1.45, c.y), dark)           # первый этаж
+		for s in [-1.0, 1.0]:
+			put.call(Vector3(w * 0.8, 1.7, 0.06), Vector3(c.x, 1.35, c.y + s * (d / 2 + 0.08)), shop)
+			put.call(Vector3(0.06, 1.7, d * 0.8), Vector3(c.x + s * (w / 2 + 0.08), 1.35, c.y), shop)
+		var neon: Material = neons[rng.randi() % neons.size()]
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		if rng.randf() < 0.5:
+			put.call(Vector3(w * 0.6, 0.55, 0.14), Vector3(c.x, 3.2, c.y + side * (d / 2 + 0.14)), neon)
+		else:
+			put.call(Vector3(0.14, 0.55, d * 0.6), Vector3(c.x + side * (w / 2 + 0.14), 3.2, c.y), neon)
+	for m in batch:
+		var unit := BoxMesh.new()
+		unit.material = m
+		many(unit, batch[m])
+	# деревья вдоль тротуаров
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.1
+	trunk.bottom_radius = 0.18
+	trunk.height = 2.6
+	trunk.radial_segments = 6
+	trunk.material = mat(Color(0.25, 0.17, 0.11))
+	var crown := SphereMesh.new()
+	crown.radius = 1.25
+	crown.height = 2.3
+	crown.radial_segments = 8
+	crown.rings = 5
+	crown.material = mat(Color(0.13, 0.32, 0.17))
+	var trunks: Array[Transform3D] = []
+	var crowns: Array[Transform3D] = []
+	var side_w := CELL - ROAD
+	for i in N:
+		for j in N:
+			if (i == 2 or i == 3) and (j == 2 or j == 3):
+				continue
+			var cx := -half + CELL * (i + 0.5)
+			var cz := -half + CELL * (j + 0.5)
+			var e := side_w / 2 - 1.2
+			for t in [-14.0, 0.0, 14.0]:
+				for p in [Vector2(t, -e), Vector2(t, e), Vector2(-e, t), Vector2(e, t)]:
+					if rng.randf() < 0.55:
+						trunks.append(Transform3D(Basis(), Vector3(cx + p.x, 1.4, cz + p.y)))
+						crowns.append(Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), Vector3(cx + p.x, 3.2, cz + p.y)))
+	many(trunk, trunks)
+	many(crown, crowns)
+	# пешеходные переходы у перекрёстков
+	var stripe := BoxMesh.new()
+	stripe.size = Vector3(2.6, 0.02, 0.6)
+	stripe.material = mat(Color(0.75, 0.75, 0.72), 0.6)
+	var stripes: Array[Transform3D] = []
+	for i in N + 1:
+		for j in N + 1:
+			if i == 3 and j == 3:
+				continue
+			var p := Vector2(-half + CELL * i, -half + CELL * j)
+			for s in [-1.0, 1.0]:
+				var off := -ROAD / 2 + 1.0
+				while off < ROAD / 2 - 0.5:
+					stripes.append(Transform3D(Basis(), Vector3(p.x + s * (ROAD / 2 + 1.8), 0.013, p.y + off)))
+					stripes.append(Transform3D(Basis(Vector3.UP, PI / 2), Vector3(p.x + off, 0.013, p.y + s * (ROAD / 2 + 1.8))))
+					off += 1.5
+	many(stripe, stripes)
+
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -173,3 +261,4 @@ func _ready() -> void:
 		box(Vector3(1, 1.2, edge * 2), Vector3(s * edge, 0.6, 0), fence)
 		boxes.append(Rect2(-edge, s * edge - 0.5, edge * 2, 1))
 		boxes.append(Rect2(s * edge - 0.5, -edge, 1, edge * 2))
+	decorate(rng)

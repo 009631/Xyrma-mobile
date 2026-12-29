@@ -15,6 +15,8 @@ var vl := 0.0            # вбок
 var steer := 0.0
 var drifting := false
 var rate := 0.0
+var path_rate := 0.0
+var throttle := 0.0
 var beta := 0.0
 var course := 0.0
 var wheels: Array[Node3D] = []
@@ -250,18 +252,25 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	beta = -atan2(vl, v) if speed > 0.5 and v > -0.5 else 0.0
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
 		drifting = true
-		rate = 0.0
+		rate = steer * 1.2      # толчок при входе
+		path_rate = 0.0
 	if drifting and (speed < 5 or absf(beta) > 1.3 or (absf(steer) < 0.2 and absf(beta) < 0.07)):
 		drifting = false
 	var acc := 0.0
 	if drifting:
-		var want := 0.0 if absf(steer) < 0.1 else steer * max_angle() * (1.0 if gas > 0.3 or hand else 0.45)
-		var quick: float = 1.0 + 0.22 * tune.drift     # комплект ускоряет перекладку
-		rate += clampf(clampf((want - beta) * 4.5, -3.6 * quick, 3.6 * quick) - rate, -24 * quick * dt, 24 * quick * dt)
+		# угол держится газом: отпустил - нос плавно возвращается
+		throttle = move_toward(throttle, gas, dt * 3.0)
+		var hold: float = 1.0 if hand else lerpf(0.5, 1.0, throttle)
+		var want := steer * max_angle() * hold
+		# пружина с демпфером даёт вес машине: перекладка идёт с раскачкой, без рывка
+		var quick: float = 1.0 + 0.18 * tune.drift
+		rate += ((want - beta) * 30.0 * quick - rate * 9.0 * sqrt(quick)) * dt
+		rate = clampf(rate, -4.2 * quick, 4.2 * quick)
 		var b := beta + rate * dt
 		var bend := clampf(b / max_angle(), -1, 1)
-		# траектория гнётся заметно и на скорости; тормоз заостряет поворот
 		var turn := bend * clampf(26.0 / maxf(speed, 10), 0.85, 1.6) * (1.0 + 0.5 * brake + (0.3 if hand else 0.0))
+		path_rate = lerpf(path_rate, turn, minf(1.0, dt * 7.0))     # инерция: машину сначала несёт по старому пути
+		turn = path_rate
 		acc = gas * (2.3 + 1.1 * tune.motor) - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
 		if gas > 0.5 and speed < 11 and not hand and brake < 0.1:
 			acc = maxf(acc, 0.8)
