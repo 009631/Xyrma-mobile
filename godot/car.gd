@@ -245,7 +245,7 @@ func mark() -> void:
 			skid_from[k] = p
 
 func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> void:
-	steer = move_toward(steer, st_in, dt * (3.2 if st_in != 0 else 6.0))
+	steer = move_toward(steer, st_in, dt * (10.0 if st_in * steer < 0 else (4.5 if st_in != 0 else 7.0)))
 	var speed := Vector2(v, vl).length()
 	beta = -atan2(vl, v) if speed > 0.5 and v > -0.5 else 0.0
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
@@ -257,14 +257,15 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	if drifting:
 		var want := 0.0 if absf(steer) < 0.1 else steer * max_angle() * (1.0 if gas > 0.3 or hand else 0.45)
 		var quick: float = 1.0 + 0.22 * tune.drift     # комплект ускоряет перекладку
-		rate += clampf(clampf((want - beta) * 4.5, -2.4 * quick, 2.4 * quick) - rate, -13 * quick * dt, 13 * quick * dt)
+		rate += clampf(clampf((want - beta) * 4.5, -3.6 * quick, 3.6 * quick) - rate, -24 * quick * dt, 24 * quick * dt)
 		var b := beta + rate * dt
 		var bend := clampf(b / max_angle(), -1, 1)
-		var turn := clampf(10 * bend / maxf(speed, 10), -0.85, 0.85)
+		# траектория гнётся заметно и на скорости; тормоз заостряет поворот
+		var turn := bend * clampf(26.0 / maxf(speed, 10), 0.85, 1.6) * (1.0 + 0.5 * brake + (0.3 if hand else 0.0))
 		acc = gas * (2.3 + 1.1 * tune.motor) - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
 		if gas > 0.5 and speed < 11 and not hand and brake < 0.1:
 			acc = maxf(acc, 0.8)
-		if speed > 23 + 4 * tune.motor:     # мотор поднимает скорость в заносе
+		if speed > 23 + 2.5 * tune.motor:     # мотор поднимает скорость в заносе
 			acc = minf(acc, -2)
 		var nv := maxf(0, speed + acc * dt)
 		course = a - beta + turn * dt
