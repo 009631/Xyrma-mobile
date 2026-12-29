@@ -6,14 +6,18 @@ const Hud := preload("res://hud.gd")
 const Sound := preload("res://sound.gd")
 const Shapes := preload("res://shapes.gd")
 const Traffic := preload("res://traffic.gd")
+const Mission := preload("res://mission.gd")
 
 var city
 var car
 var hud
 var sound
 var traffic
+var mission
 var cam: Camera3D
 var yaw := 0.0
+var turned := 0.0
+var last_course := 0.0
 var spin := 0.0
 var idle := 0.0
 var shots := ""
@@ -74,6 +78,8 @@ func _ready() -> void:
 	add_child(city)
 	traffic = Traffic.new()
 	add_child(traffic)
+	mission = Mission.new()
+	add_child(mission)
 	car = Car.new()
 	add_child(car)
 	car.pos = Vector2(-60, 0)
@@ -179,14 +185,36 @@ func _physics_process(dt: float) -> void:
 	hit = maxf(hit, traffic.bump(car))
 	car.animate(dt, gas, brake)
 	car.mark()
+	var reward: int = mission.step(dt, car.pos, hud.gained)
+	hud.gained = 0.0
+	if reward > 0:
+		hud.bank += reward
+		save_garage()
+	hud.task = mission.info(car.pos)
+	hud.note = mission.message if mission.message_time > 0 else ""
+	var to: Vector2 = mission.target - car.pos
+	hud.arrow = angle_difference(yaw, to.angle()) if to.length() > mission.radius else INF
 	follow(dt)
 	sound.update(dt, car.v, gas, absf(car.beta) if car.drifting else 0.0, hit)
 	score(dt, hit)
 
 func score(dt: float, hit: float) -> void:
+	if not car.drifting:
+		turned = 0.0
 	if car.drifting and absf(car.beta) > 0.22 and car.v > 5:
-		hud.combo += absf(car.beta) * car.v * dt * 8
+		# больше круга в одну сторону подряд — очков всё меньше
+		var turn: float = angle_difference(last_course, car.course)
+		if turn * turned < 0 and absf(turn) > 0.004:
+			turned = 0.0
+		turned += turn
+		var fresh := clampf(1.0 - (absf(turned) / TAU - 1.0) * 0.6, 0.1, 1.0)
+		if fresh < 0.5:
+			mission.say("Крутишься на месте — смени сторону")
+		var pts: float = absf(car.beta) * car.v * dt * 8 * fresh
+		hud.combo += pts
+		hud.gained += pts
 		idle = 0.0
+		last_course = car.course
 	elif hud.combo > 0:
 		idle += dt
 		if idle > 0.9:

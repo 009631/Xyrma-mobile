@@ -15,6 +15,10 @@ var owned := [0]
 var current := 0
 var paint := 0
 var bank := 0
+var task := ""
+var note := ""
+var arrow := INF
+var gained := 0.0      # очки дрифта за кадр, для заданий
 signal changed
 
 func buttons() -> Dictionary:
@@ -140,8 +144,15 @@ func _draw() -> void:
 		text(labels[k], b[0] + Vector2(0, 10), 40 if k in ["left", "right"] else 24)
 	text("%d км/ч" % speed, Vector2(size.x / 2, size.y - 30), 44)
 	if combo > 0:
-		text("ДРИФТ  %d" % int(combo), Vector2(size.x / 2, 90), 52, Color(1, 0.75, 0.2))
+		text("ДРИФТ  %d" % int(combo), Vector2(size.x / 2, 150), 46, Color(1, 0.75, 0.2))
 	text("Очки: %d   Рекорд: %d" % [score, best], Vector2(170, 40), 24)
+	text(task, Vector2(size.x / 2, 38), 26, Color(1, 0.85, 0.35))
+	if note != "":
+		text(note, Vector2(size.x / 2, 210), 30)
+	if arrow != INF:     # стрелка к цели относительно камеры
+		var c := Vector2(size.x / 2, 76)
+		var t := Transform2D(arrow, c)
+		draw_colored_polygon(PackedVector2Array([t * Vector2(0, -24), t * Vector2(15, 14), t * Vector2(0, 6), t * Vector2(-15, 14)]), Color(1, 0.8, 0.2))
 	draw_circle(mute_at(), 40, Color(0, 0, 0, 0.32))
 	draw_arc(mute_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
 	text("тихо" if muted else "звук", mute_at() + Vector2(0, 7), 22, Color(1, 0.5, 0.4) if muted else Color.WHITE)

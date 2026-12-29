@@ -95,7 +95,7 @@ func _ready() -> void:
 	rim.radial_segments = 16
 	rim.material = mat(Color(0.75, 0.76, 0.8), 0.25, 0.9)
 	for x in [1.42, -1.38]:
-		for z in [-0.88, 0.88]:
+		for z in [-0.83, 0.83]:
 			var pivot := Node3D.new()
 			pivot.position = Vector3(x, 0.37, z)
 			var spin := Node3D.new()
