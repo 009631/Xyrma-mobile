@@ -18,6 +18,7 @@ var mission
 var people
 var me: Node3D          # игрок пешком
 var on_foot := false
+var parked := Vector2.INF     # где стояла машина до гаража
 var foot := Vector2.ZERO
 var face := 0.0
 var stride := 0.0
@@ -61,7 +62,7 @@ func _ready() -> void:
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.8
-	env.glow_enabled = true
+	env.glow_enabled = false     # на телефоне стоило около 8 FPS
 	env.glow_intensity = 0.7
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.0
@@ -78,7 +79,7 @@ func _ready() -> void:
 	sun.light_color = Color(1.0, 0.86, 0.68)
 	sun.light_energy = 1.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60
+	sun.directional_shadow_max_distance = 45
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_blur = 1.6
 	add_child(sun)
@@ -144,11 +145,19 @@ func on_garage() -> void:
 	if hud.garage:
 		bank_combo()
 		car.build(hud.shown, Shapes.COLORS[hud.paint])
+		if parked == Vector2.INF:
+			parked = car.pos
+			car.pos = Vector2.ZERO
+			car.position = Vector3.ZERO
 		car.puffs.visible_instance_count = 0
 		sound.update(1.0, 0, 0, 0, 0)
 	else:
 		car.build(hud.current, Shapes.COLORS[hud.paint])
 		car.puffs.visible_instance_count = -1
+		if parked != Vector2.INF:
+			car.pos = parked
+			car.position = Vector3(parked.x, 0, parked.y)
+			parked = Vector2.INF
 		car.v = 0.0
 		car.vl = 0.0
 		car.drifting = false

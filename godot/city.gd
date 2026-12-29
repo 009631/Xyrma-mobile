@@ -89,7 +89,7 @@ func glowing(c: Color, energy: float) -> StandardMaterial3D:
 	return m
 
 func decorate(rng: RandomNumberGenerator) -> void:
-	var shop := glowing(Color(0.85, 0.62, 0.32), 0.45)
+	var shop := glowing(Color(0.62, 0.5, 0.34), 0.25)
 	var dark := mat(Color(0.09, 0.09, 0.11), 0.5, 0.4)
 	var neons := []
 	for c in [Color(1, 0.15, 0.6), Color(0.1, 0.85, 1), Color(0.55, 0.3, 1), Color(1, 0.55, 0.05), Color(0.2, 1, 0.45)]:
@@ -108,8 +108,10 @@ func decorate(rng: RandomNumberGenerator) -> void:
 		var d: float = r.size.y
 		put.call(Vector3(w + 0.12, 2.6, d + 0.12), Vector3(c.x, 1.45, c.y), dark)           # первый этаж
 		for s in [-1.0, 1.0]:
-			put.call(Vector3(w * 0.8, 1.7, 0.06), Vector3(c.x, 1.35, c.y + s * (d / 2 + 0.08)), shop)
-			put.call(Vector3(0.06, 1.7, d * 0.8), Vector3(c.x + s * (w / 2 + 0.08), 1.35, c.y), shop)
+			for k in 4:
+				var off := (k - 1.5) * 0.23
+				put.call(Vector3(w * 0.16, 1.55, 0.06), Vector3(c.x + w * off, 1.3, c.y + s * (d / 2 + 0.08)), shop)
+				put.call(Vector3(0.06, 1.55, d * 0.16), Vector3(c.x + s * (w / 2 + 0.08), 1.3, c.y + d * off), shop)
 		var neon: Material = neons[rng.randi() % neons.size()]
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		if rng.randf() < 0.5:
@@ -132,7 +134,7 @@ func decorate(rng: RandomNumberGenerator) -> void:
 	crown.height = 2.3
 	crown.radial_segments = 8
 	crown.rings = 5
-	crown.material = mat(Color(0.13, 0.32, 0.17))
+	crown.material = glowing(Color(0.24, 0.5, 0.2), 0.12)
 	var trunks: Array[Transform3D] = []
 	var crowns: Array[Transform3D] = []
 	var side_w := CELL - ROAD
@@ -142,10 +144,11 @@ func decorate(rng: RandomNumberGenerator) -> void:
 				continue
 			var cx := -half + CELL * (i + 0.5)
 			var cz := -half + CELL * (j + 0.5)
-			var e := side_w / 2 - 1.2
+			var e := side_w / 2 - 0.35
 			for t in [-14.0, 0.0, 14.0]:
 				for p in [Vector2(t, -e), Vector2(t, e), Vector2(-e, t), Vector2(e, t)]:
 					if rng.randf() < 0.55:
+						boxes.append(Rect2(cx + p.x - 0.15, cz + p.y - 0.15, 0.3, 0.3))
 						trunks.append(Transform3D(Basis(), Vector3(cx + p.x, 1.4, cz + p.y)))
 						crowns.append(Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), Vector3(cx + p.x, 3.2, cz + p.y)))
 	many(trunk, trunks)

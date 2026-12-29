@@ -69,7 +69,7 @@ func start(at: Vector2) -> void:
 	kind = done_count % 3
 	if kind == 0:
 		target = pick(at, 180, 340)
-		time_left = at.distance_to(target) / 11.0 + 6.0
+		time_left = at.distance_to(target) / 8.0 + 10.0
 		reward = 800
 		show_beam(Color(0.2, 1, 0.4, 0.35), 6.0, 18.0)
 		say("Доставка: успей к зелёной точке")
