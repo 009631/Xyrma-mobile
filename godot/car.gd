@@ -23,7 +23,11 @@ var body: Node3D
 var roll := 0.0
 var spec: Dictionary = Shapes.CARS[0]
 var pitch := 0.0
-var smoke: Array[CPUParticles3D] = []
+var puffs: MultiMesh
+var puff_at: Array[Vector3] = []
+var puff_age: PackedFloat32Array
+var puff_i := 0
+var puff_wait := 0.0
 var skid: MultiMesh
 var skid_i := 0
 var skid_from := [Vector3.ZERO, Vector3.ZERO]
@@ -118,48 +122,7 @@ func _ready() -> void:
 			wheels.append(spin)
 			if x > 0:
 				front.append(pivot)
-			else:
-				var p := CPUParticles3D.new()
-				p.position = Vector3(x - 0.3, 0.75, z)
-				p.amount = 28
-				p.lifetime = 1.1
-				p.local_coords = false
-				p.emitting = false
-				p.direction = Vector3.UP
-				p.spread = 50
-				p.initial_velocity_min = 0.5
-				p.initial_velocity_max = 2.0
-				p.gravity = Vector3(0, 0.6, 0)
-				p.scale_amount_min = 0.6
-				p.scale_amount_max = 1.4
-				var grow := Curve.new()
-				grow.add_point(Vector2(0, 0.35))
-				grow.add_point(Vector2(1, 1))
-				p.scale_amount_curve = grow
-				var fade := Gradient.new()
-				fade.set_color(0, Color(0.8, 0.78, 0.8, 0.22))
-				fade.set_color(1, Color(0.85, 0.85, 0.87, 0.0))
-				p.color_ramp = fade
-				var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
-				for px in 64:
-					for py in 64:
-						var d := Vector2(px - 31.5, py - 31.5).length() / 31.5
-						img.set_pixel(px, py, Color(1, 1, 1, clampf(1.0 - d, 0, 1)))
-				var puff := ImageTexture.create_from_image(img)
-				var ball := QuadMesh.new()
-				ball.size = Vector2(1.4, 1.4)
-				var sk := StandardMaterial3D.new()
-				sk.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				sk.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				sk.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-				sk.particles_anim_h_frames = 1
-				sk.particles_anim_v_frames = 1
-				sk.vertex_color_use_as_albedo = true
-				sk.albedo_texture = puff
-				ball.material = sk
-				p.mesh = ball
-				add_child(p)
-				smoke.append(p)
+
 
 # следы шин: кольцевой буфер тонких полосок
 func skids() -> MultiMeshInstance3D:
@@ -180,6 +143,57 @@ func skids() -> MultiMeshInstance3D:
 	n.multimesh = skid
 	n.custom_aabb = AABB(Vector3(-300, -1, -300), Vector3(600, 2, 600))
 	return n
+
+# дым: свой пул из полупрозрачных клубов, невидимых до первого дрифта
+func smoke_node() -> MultiMeshInstance3D:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for px in 64:
+		for py in 64:
+			var d := Vector2(px - 31.5, py - 31.5).length() / 31.5
+			img.set_pixel(px, py, Color(1, 1, 1, clampf(1.0 - d, 0, 1)))
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	var q := QuadMesh.new()
+	q.size = Vector2(1.4, 1.4)
+	q.material = m
+	puffs = MultiMesh.new()
+	puffs.transform_format = MultiMesh.TRANSFORM_3D
+	puffs.use_colors = true
+	puffs.mesh = q
+	puffs.instance_count = 64
+	puff_age.resize(64)
+	for i in 64:
+		puff_at.append(Vector3.ZERO)
+		puff_age[i] = 9.0
+		puffs.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3.ZERO))
+		puffs.set_instance_color(i, Color(1, 1, 1, 0))
+	var n := MultiMeshInstance3D.new()
+	n.multimesh = puffs
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.custom_aabb = AABB(Vector3(-300, -5, -300), Vector3(600, 20, 600))
+	return n
+
+func smoke_step(dt: float) -> void:
+	puff_wait -= dt
+	if drifting and absf(beta) > 0.22 and puff_wait <= 0:
+		puff_wait = 0.045
+		for z in [-0.83, 0.83]:
+			puff_at[puff_i] = transform * Vector3(-1.7, 0.6, z) + Vector3(randf() - 0.5, 0, randf() - 0.5) * 0.4
+			puff_age[puff_i] = 0.0
+			puff_i = (puff_i + 1) % 64
+	for i in 64:
+		if puff_age[i] > 1.2:
+			continue
+		puff_age[i] += dt
+		var t := clampf(puff_age[i] / 1.1, 0, 1)
+		puff_at[i].y += dt * 0.9
+		puffs.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * lerpf(0.5, 1.8, t)), puff_at[i]))
+		puffs.set_instance_color(i, Color(0.82, 0.8, 0.82, 0.24 * (1.0 - t)))
 
 func mark() -> void:
 	var on := drifting and absf(beta) > 0.22
@@ -281,5 +295,3 @@ func animate(dt: float, gas: float, brake: float) -> void:
 	roll = lerpf(roll, side, minf(1, dt * 6))
 	pitch = lerpf(pitch, gas * 0.022 - brake * 0.04, minf(1, dt * 6))
 	body.rotation = Vector3(-roll, 0, pitch)
-	for s in smoke:
-		s.emitting = drifting and absf(beta) > 0.22

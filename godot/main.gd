@@ -84,6 +84,7 @@ func _ready() -> void:
 	add_child(car)
 	car.pos = Vector2(-60, 0)
 	add_child(car.skids())
+	add_child(car.smoke_node())
 	sound = Sound.new()
 	add_child(sound)
 	cam = Camera3D.new()
@@ -119,11 +120,11 @@ func on_garage() -> void:
 	if hud.garage:
 		bank_combo()
 		car.build(hud.shown, Shapes.COLORS[hud.paint])
-		for p in car.smoke:
-			p.emitting = false
+		car.puffs.visible_instance_count = 0
 		sound.update(1.0, 0, 0, 0, 0)
 	else:
 		car.build(hud.current, Shapes.COLORS[hud.paint])
+		car.puffs.visible_instance_count = -1
 		car.v = 0.0
 		car.vl = 0.0
 		car.drifting = false
@@ -185,6 +186,7 @@ func _physics_process(dt: float) -> void:
 	hit = maxf(hit, traffic.bump(car))
 	car.animate(dt, gas, brake)
 	car.mark()
+	car.smoke_step(dt)
 	var reward: int = mission.step(dt, car.pos, hud.gained)
 	hud.gained = 0.0
 	if reward > 0:
