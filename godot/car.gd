@@ -22,6 +22,16 @@ var front: Array[Node3D] = []
 var body: Node3D
 var roll := 0.0
 var spec: Dictionary = Shapes.CARS[0]
+var tune := {"motor": 0, "drift": 0, "neon": 0}
+
+func power() -> float:
+	return float(spec.power) * (1.0 + 0.12 * tune.motor)
+
+func top_speed() -> float:
+	return float(spec.top) + 4.0 * tune.motor
+
+func max_angle() -> float:
+	return float(spec.angle) + 0.06 * tune.drift
 var pitch := 0.0
 var puffs: MultiMesh
 var puff_at: Array[Vector3] = []
@@ -69,6 +79,8 @@ func build(index: int, color: Color) -> void:
 	part(Vector3(0.34, 0.14, 1.5), Vector3(-2.16, 0.42, 0), black)            # диффузор
 	for x in [1.42, -1.38]:
 		part(Vector3(0.92, 0.46, 1.36), Vector3(x, 0.56, 0), black)           # ниши арок
+	if tune.neon > 0:
+		neon()
 	var chrome := mat(Color(0.8, 0.8, 0.85), 0.2, 1.0)
 	for z in [-0.45, -0.3]:
 		part(Vector3(0.2, 0.09, 0.09), Vector3(-2.3, 0.45, z), chrome)
@@ -81,6 +93,28 @@ func build(index: int, color: Color) -> void:
 	for z in [-0.62, 0.62]:
 		part(Vector3(0.12, 0.07, 0.34), Vector3(2.19, spec.head, z * 0.72), head)
 		part(Vector3(0.08, 0.1, 0.42), Vector3(-2.25, spec.tail, z * 0.95), tail)
+
+# свечение под днищем
+func neon() -> void:
+	var color := Color(0.1, 0.9, 1.0)
+	var img := Image.create(64, 32, false, Image.FORMAT_RGBA8)
+	for x in 64:
+		for y in 32:
+			var d := Vector2((x - 31.5) / 31.5, (y - 15.5) / 15.5).length()
+			img.set_pixel(x, y, Color(color, clampf(1.0 - d, 0, 1) * 0.9))
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	var q := PlaneMesh.new()
+	q.size = Vector2(6.2, 3.6)
+	q.material = m
+	var n := MeshInstance3D.new()
+	n.mesh = q
+	n.position = Vector3(0, 0.05, 0)
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(n)
 
 func _ready() -> void:
 	body = Node3D.new()
@@ -221,10 +255,10 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		drifting = false
 	var acc := 0.0
 	if drifting:
-		var want := 0.0 if absf(steer) < 0.1 else steer * float(spec.angle) * (1.0 if gas > 0.3 or hand else 0.45)
+		var want := 0.0 if absf(steer) < 0.1 else steer * max_angle() * (1.0 if gas > 0.3 or hand else 0.45)
 		rate += clampf(clampf((want - beta) * 4.5, -2.4, 2.4) - rate, -13 * dt, 13 * dt)
 		var b := beta + rate * dt
-		var bend := clampf(b / float(spec.angle), -1, 1)
+		var bend := clampf(b / max_angle(), -1, 1)
 		var turn := clampf(10 * bend / maxf(speed, 10), -0.85, 0.85)
 		acc = gas * 2.3 - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
 		if gas > 0.5 and speed < 11 and not hand and brake < 0.1:
@@ -240,7 +274,7 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		beta = b
 	else:
 		if gas > 0:
-			acc = 11.0 * float(spec.power) * (1.0 - clampf(v / float(spec.top), 0, 1) * 0.85)
+			acc = 11.0 * power() * (1.0 - clampf(v / top_speed(), 0, 1) * 0.85)
 			if v < 0:
 				acc = 18.0
 		if brake > 0:

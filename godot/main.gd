@@ -121,6 +121,9 @@ func _ready() -> void:
 			hud.current = int(d.current)
 			hud.paint = int(d.paint)
 			hud.owned = d.owned.map(func(x): return int(x))
+			for key in d.get("tune", {}):
+				hud.tune[key] = int(d.tune[key])
+	car.tune = hud.tune
 	car.build(hud.current, Shapes.COLORS[hud.paint])
 	hud.changed.connect(on_garage)
 	hud.door.connect(on_door)
@@ -147,7 +150,7 @@ func on_garage() -> void:
 func save_garage() -> void:
 	var g := FileAccess.open("user://garage.json", FileAccess.WRITE)
 	if g:
-		g.store_string(JSON.stringify({"bank": hud.bank, "current": hud.current, "paint": hud.paint, "owned": hud.owned}))
+		g.store_string(JSON.stringify({"bank": hud.bank, "current": hud.current, "paint": hud.paint, "owned": hud.owned, "tune": hud.tune}))
 
 func bank_combo() -> void:
 	if hud.combo <= 0:
@@ -181,6 +184,8 @@ func _physics_process(dt: float) -> void:
 	if shots != "" and OS.get_cmdline_user_args().has("--garage") and frame == 5:
 		hud.bank = 4000
 		hud.tap_garage(Vector2.ZERO)
+		hud.bank = 40000
+		hud.tap_garage(hud.tune_rect(2).get_center())
 		hud.garage = true
 		hud.shown = 1
 		hud.changed.emit()
@@ -289,6 +294,11 @@ func walk(dt: float, st: float, gas: float, brake: float, run: bool) -> void:
 			var push := [Vector2(g.position.x, foot.y), Vector2(g.end.x, foot.y), Vector2(foot.x, g.position.y), Vector2(foot.x, g.end.y)]
 			push.sort_custom(func(m, n): return m.distance_squared_to(foot) < n.distance_squared_to(foot))
 			foot = push[0]
+	var f := Vector2.from_angle(car.a)
+	var near: Vector2 = car.pos + f * clampf((foot - car.pos).dot(f), -1.6, 1.6)
+	var d := foot - near
+	if d.length() < 1.35:
+		foot = near + (d.normalized() if d.length() > 0.01 else f.orthogonal()) * 1.35
 	stride += dt * absf(speed) * 3.0
 	me.position = Vector3(foot.x, 0, foot.y)
 	me.rotation.y = -face

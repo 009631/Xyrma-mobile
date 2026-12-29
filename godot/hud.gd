@@ -15,6 +15,8 @@ var owned := [0]
 var current := 0
 var paint := 0
 var bank := 0
+var tune := {"motor": 0, "drift": 0, "neon": 0}
+const TUNES := [["motor", "Мотор", 3], ["drift", "Дрифт-комплект", 3], ["neon", "Неон", 1]]
 var task := ""
 var note := ""
 var arrow := INF
@@ -82,7 +84,21 @@ func action_rect() -> Rect2:
 func swatch(i: int) -> Vector2:
 	return Vector2(size.x / 2 + (i - 3) * 82.0, size.y - 150)
 
+func tune_rect(i: int) -> Rect2:
+	return Rect2(size.x - 350, 150 + i * 62, 326, 52)
+
+func tune_price(i: int) -> int:
+	return 5000 if TUNES[i][0] == "neon" else 3000 * (tune[TUNES[i][0]] + 1)
+
 func tap_garage(p: Vector2) -> void:
+	for i in 3:
+		if tune_rect(i).has_point(p):
+			var key: String = TUNES[i][0]
+			if tune[key] < TUNES[i][2] and bank >= tune_price(i):
+				bank -= tune_price(i)
+				tune[key] += 1
+			changed.emit()
+			return
 	var cars: Array = Shapes.CARS
 	if p.distance_to(Vector2(90, size.y * 0.64)) < 80:
 		shown = (shown + cars.size() - 1) % cars.size()
@@ -150,6 +166,13 @@ func draw_garage() -> void:
 		text(stats[i][0], Vector2(120, y + 8), 22)
 		draw_rect(Rect2(210, y - 8, 200, 16), Color(0, 0, 0, 0.45))
 		draw_rect(Rect2(210, y - 8, 200 * clampf(stats[i][1], 0, 1), 16), Color(1, 0.75, 0.2))
+	for i in 3:
+		var r := tune_rect(i)
+		var lvl: int = tune[TUNES[i][0]]
+		var full: bool = lvl >= TUNES[i][2]
+		draw_rect(r, Color(0.95, 0.6, 0.1, 0.85) if not full and bank >= tune_price(i) else Color(0, 0, 0, 0.55))
+		var t: String = "%s %d/%d" % [TUNES[i][1], lvl, TUNES[i][2]]
+		text(t + ("  ✓" if full else "  · %d" % tune_price(i)), r.get_center() + Vector2(0, 8), 22)
 	for side in [[90.0, "◀"], [size.x - 90, "▶"]]:
 		var at := Vector2(side[0], size.y * 0.64)
 		draw_circle(at, 62, Color(0, 0, 0, 0.4))
