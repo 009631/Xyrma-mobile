@@ -1,0 +1,91 @@
+extends Node3D
+# Прохожие гуляют вокруг кварталов и отпрыгивают от машины. Здесь же фигурка игрока.
+
+const CELL := 70.0
+const HALF := 210.0
+const SIDE := 25.5       # расстояние от центра квартала до тротуара
+const COUNT := 24
+
+var list: Array[Dictionary] = []
+var rng := RandomNumberGenerator.new()
+var meshes := {}
+
+func box(size: Vector3, color: Color) -> BoxMesh:
+	var key := [size, color]
+	if not meshes.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		var b := BoxMesh.new()
+		b.size = size
+		b.material = m
+		meshes[key] = b
+	return meshes[key]
+
+func piece(parent: Node3D, mesh: Mesh, at: Vector3) -> void:
+	var n := MeshInstance3D.new()
+	n.mesh = mesh
+	n.position = at
+	parent.add_child(n)
+
+# человек смотрит вдоль +X; ноги и руки на шарнирах
+func figure(shirt: Color, pants: Color) -> Node3D:
+	var root := Node3D.new()
+	var skin := Color(0.85, 0.64, 0.5)
+	piece(root, box(Vector3(0.28, 0.62, 0.46), shirt), Vector3(0, 1.17, 0))
+	piece(root, box(Vector3(0.28, 0.28, 0.28), skin), Vector3(0, 1.66, 0))
+	piece(root, box(Vector3(0.3, 0.1, 0.3), Color(0.15, 0.1, 0.07)), Vector3(-0.01, 1.82, 0))
+	var limbs := []
+	for side in [-1.0, 1.0]:
+		var leg := Node3D.new()
+		leg.position = Vector3(0, 0.86, side * 0.12)
+		piece(leg, box(Vector3(0.2, 0.86, 0.19), pants), Vector3(0, -0.43, 0))
+		root.add_child(leg)
+		var arm := Node3D.new()
+		arm.position = Vector3(0, 1.45, side * 0.31)
+		piece(arm, box(Vector3(0.15, 0.6, 0.13), shirt), Vector3(0, -0.28, 0))
+		root.add_child(arm)
+		limbs.append_array([[leg, side], [arm, -side]])
+	root.set_meta("limbs", limbs)
+	return root
+
+func pose(f: Node3D, phase: float, amount: float) -> void:
+	for l in f.get_meta("limbs"):
+		l[0].rotation.z = sin(phase) * amount * l[1]
+
+func corner(c: Vector2, i: int) -> Vector2:
+	return c + [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)][posmod(i, 4)] * SIDE
+
+func _ready() -> void:
+	rng.seed = 23
+	var shirts := [Color("c94f4f"), Color("4f7ac9"), Color("e0c14a"), Color("5aa56b"), Color("dcdcdc"), Color("8a5ab5")]
+	var pants := [Color("2b2f3a"), Color("4a3b2a"), Color("334766")]
+	while list.size() < COUNT:
+		var i := rng.randi_range(0, 5)
+		var j := rng.randi_range(0, 5)
+		if (i == 2 or i == 3) and (j == 2 or j == 3):
+			continue
+		var p := {"block": Vector2(-HALF + CELL * (i + 0.5), -HALF + CELL * (j + 0.5)), "next": rng.randi() % 4,
+			"dir": 1 if rng.randf() < 0.5 else -1, "speed": rng.randf_range(1.0, 1.7), "phase": rng.randf() * TAU,
+			"off": Vector2.ZERO}
+		p.pos = corner(p.block, p.next - p.dir).lerp(corner(p.block, p.next), rng.randf())
+		p.model = figure(shirts[rng.randi() % shirts.size()], pants[rng.randi() % pants.size()])
+		add_child(p.model)
+		list.append(p)
+
+func step(dt: float, car: Vector2, car_speed: float) -> void:
+	for p in list:
+		var to: Vector2 = corner(p.block, p.next)
+		p.pos = p.pos.move_toward(to, p.speed * dt)
+		if p.pos.distance_to(to) < 0.1:
+			p.next = posmod(p.next + p.dir, 4)
+		var at: Vector2 = p.pos + p.off
+		var scared: bool = car_speed > 3 and at.distance_to(car) < 5.0
+		if scared:   # отскакивает от машины
+			p.off = (p.off + (at - car).normalized() * 9.0 * dt).limit_length(4.0)
+		else:
+			p.off = p.off.move_toward(Vector2.ZERO, 1.5 * dt)
+		p.phase += dt * p.speed * 4.5 * (2.0 if scared else 1.0)
+		var dir: Vector2 = (to - p.pos).normalized()
+		p.model.position = Vector3(at.x, 0.16, at.y)
+		p.model.rotation.y = -dir.angle()
+		pose(p.model, p.phase, 0.6)

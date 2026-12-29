@@ -7,6 +7,7 @@ const Sound := preload("res://sound.gd")
 const Shapes := preload("res://shapes.gd")
 const Traffic := preload("res://traffic.gd")
 const Mission := preload("res://mission.gd")
+const People := preload("res://people.gd")
 
 var city
 var car
@@ -14,6 +15,12 @@ var hud
 var sound
 var traffic
 var mission
+var people
+var me: Node3D          # игрок пешком
+var on_foot := false
+var foot := Vector2.ZERO
+var face := 0.0
+var stride := 0.0
 var cam: Camera3D
 var yaw := 0.0
 var turned := 0.0
@@ -80,6 +87,11 @@ func _ready() -> void:
 	add_child(traffic)
 	mission = Mission.new()
 	add_child(mission)
+	people = People.new()
+	add_child(people)
+	me = people.figure(Color(0.95, 0.5, 0.1), Color(0.25, 0.34, 0.55))
+	me.visible = false
+	add_child(me)
 	car = Car.new()
 	add_child(car)
 	car.pos = Vector2(-60, 0)
@@ -111,6 +123,7 @@ func _ready() -> void:
 			hud.owned = d.owned.map(func(x): return int(x))
 	car.build(hud.current, Shapes.COLORS[hud.paint])
 	hud.changed.connect(on_garage)
+	hud.door.connect(on_door)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots="):
 			shots = arg.substr(8)
@@ -173,13 +186,25 @@ func _physics_process(dt: float) -> void:
 		hud.changed.emit()
 		frame = 6
 		return
-	if shots != "":   # проверочный заезд: разгон, дрифт вправо, перекладка влево
+	if shots != "" and OS.get_cmdline_user_args().has("--foot"):
+		frame += 1
+		if frame == 5:
+			on_door()
+		st = 0.0
+		gas = 1.0 if frame > 40 and frame < 90 else 0.0
+	elif shots != "":   # проверочный заезд: разгон, дрифт вправо, перекладка влево
 		frame += 1
 		gas = 1.0
 		st = 0.0 if frame < 110 else (1.0 if frame < 200 else -1.0)
 		hand = frame >= 110 and frame < 135
 		if frame % 30 == 0:
 			print("t=%d v=%.1f beta=%.2f drift=%s pos=%v" % [frame, car.v, car.beta, car.drifting, car.pos])
+	if on_foot:
+		walk(dt, st, gas, brake, hand)
+		st = 0.0
+		gas = 0.0
+		brake = 0.0
+		hand = true      # пустая машина стоит
 	car.drive(dt, st, gas, brake, hand)
 	var hit: float = car.collide(city.boxes)
 	traffic.step(dt, car.pos)
@@ -196,6 +221,17 @@ func _physics_process(dt: float) -> void:
 	hud.note = mission.message if mission.message_time > 0 else ""
 	var to: Vector2 = mission.target - car.pos
 	hud.arrow = angle_difference(yaw, to.angle()) if to.length() > mission.radius else INF
+	people.step(dt, car.pos, Vector2(car.v, car.vl).length())
+	hud.foot = on_foot
+	hud.can_door = me.position.distance_to(car.position) < 4.0 if on_foot else absf(car.v) < 3.0
+	hud.map_me = foot if on_foot else car.pos
+	hud.map_dir = face if on_foot else car.a
+	hud.map_goal = mission.target
+	hud.map_cars = traffic.cars.map(func(c): return c.pos)
+	hud.map_car = car.pos
+	if on_foot:
+		to = mission.target - foot
+		hud.arrow = angle_difference(yaw, to.angle())
 	follow(dt)
 	sound.update(dt, car.v, gas, absf(car.beta) if car.drifting else 0.0, hit)
 	score(dt, hit)
@@ -226,7 +262,51 @@ func score(dt: float, hit: float) -> void:
 	hud.speed = int(Vector2(car.v, car.vl).length() * 3.6)
 	hud.fps = int(Engine.get_frames_per_second())
 
+func on_door() -> void:
+	if not on_foot:
+		if absf(car.v) >= 3.0:
+			return
+		on_foot = true
+		face = car.a
+		foot = car.pos + Vector2.from_angle(car.a - PI / 2) * 1.8   # выходим слева
+		car.v = 0.0
+		car.vl = 0.0
+		car.drifting = false
+		bank_combo()
+	elif foot.distance_to(car.pos) < 4.0:
+		on_foot = false
+		yaw = car.a
+	me.visible = on_foot
+	me.position = Vector3(foot.x, 0, foot.y)
+
+func walk(dt: float, st: float, gas: float, brake: float, run: bool) -> void:
+	face += st * dt * 2.6
+	var speed := (6.0 if run else 3.0) * gas - 2.0 * brake
+	foot += Vector2.from_angle(face) * speed * dt
+	for r in city.boxes:
+		var g: Rect2 = r.grow(0.4)
+		if g.has_point(foot):
+			var push := [Vector2(g.position.x, foot.y), Vector2(g.end.x, foot.y), Vector2(foot.x, g.position.y), Vector2(foot.x, g.end.y)]
+			push.sort_custom(func(m, n): return m.distance_squared_to(foot) < n.distance_squared_to(foot))
+			foot = push[0]
+	stride += dt * absf(speed) * 3.0
+	me.position = Vector3(foot.x, 0, foot.y)
+	me.rotation.y = -face
+	people.pose(me, stride, 0.7 if speed != 0 else 0.0)
+
 func follow(dt: float) -> void:
+	if on_foot:
+		yaw = lerp_angle(yaw, face, minf(1.0, dt * 6.0))
+		var behind := Vector3(cos(yaw), 0, sin(yaw))
+		var at := me.position
+		var eye := at - behind * 4.6 + Vector3(0, 2.6, 0)
+		for r in city.boxes:
+			var g: Rect2 = r.grow(0.8)
+			if g.has_point(Vector2(eye.x, eye.z)):
+				eye = at - behind * 1.2 + Vector3(0, 3.2, 0)
+		cam.position = eye
+		cam.look_at(at + behind * 1.5 + Vector3(0, 1.4, 0))
+		return
 	var target: float = car.a
 	if car.drifting:
 		target = car.course + angle_difference(car.course, car.a) * 0.35

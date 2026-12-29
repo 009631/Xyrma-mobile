@@ -20,6 +20,14 @@ var note := ""
 var arrow := INF
 var gained := 0.0      # очки дрифта за кадр, для заданий
 signal changed
+signal door
+var foot := false
+var can_door := false
+var map_me := Vector2.ZERO
+var map_dir := 0.0
+var map_car := Vector2.ZERO
+var map_goal := Vector2.ZERO
+var map_cars: Array = []
 
 func buttons() -> Dictionary:
 	var s := size
@@ -42,6 +50,28 @@ func which(p: Vector2) -> String:
 			best_d = d
 			found = k
 	return found
+
+func door_at() -> Vector2:
+	return Vector2(size.x - 70, 200)
+
+# вся карта города, север вверху
+func draw_map() -> void:
+	var at := Rect2(24, 66, 176, 176)
+	var k := at.size.x / 440.0
+	var to_map := func(p: Vector2) -> Vector2: return at.get_center() + p * k
+	draw_rect(at, Color(0.04, 0.05, 0.08, 0.6))
+	for i in 7:
+		var c := -210.0 + i * 70.0
+		draw_line(to_map.call(Vector2(-210, c)), to_map.call(Vector2(210, c)), Color(1, 1, 1, 0.3), 3)
+		draw_line(to_map.call(Vector2(c, -210)), to_map.call(Vector2(c, 210)), Color(1, 1, 1, 0.3), 3)
+	draw_rect(Rect2(to_map.call(Vector2(-66, -66)), Vector2(132, 132) * k), Color(1, 1, 1, 0.16))
+	for p in map_cars:
+		draw_circle(to_map.call(p), 2.5, Color(0.6, 0.75, 1.0))
+	if foot:
+		draw_circle(to_map.call(map_car), 5, Color(0.3, 0.6, 1.0))
+	draw_circle(to_map.call(map_goal), 7, Color(1, 0.8, 0.15))
+	var t := Transform2D(map_dir + PI / 2, to_map.call(map_me))
+	draw_colored_polygon(PackedVector2Array([t * Vector2(0, -10), t * Vector2(7, 7), t * Vector2(-7, 7)]), Color(1, 0.35, 0.3))
 
 func garage_at() -> Vector2:
 	return Vector2(size.x - 180, 100)
@@ -83,6 +113,9 @@ func _input(e: InputEvent) -> void:
 		shown = current
 		held.clear()
 		changed.emit()
+	elif e is InputEventScreenTouch and e.pressed and can_door and e.position.distance_to(door_at()) < 52:
+		held.clear()
+		door.emit()
 	elif e is InputEventScreenTouch:
 		if e.pressed and e.position.distance_to(mute_at()) < 48:
 			muted = not muted
@@ -133,16 +166,23 @@ func _draw() -> void:
 	if garage:
 		draw_garage()
 		return
+	draw_map()
+	if can_door:
+		draw_circle(door_at(), 46, Color(0.95, 0.6, 0.1, 0.75))
+		text("сесть" if foot else "выйти", door_at() + Vector2(0, 8), 22)
 	draw_circle(garage_at(), 40, Color(0, 0, 0, 0.32))
 	draw_arc(garage_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
 	text("гараж", garage_at() + Vector2(0, 7), 20)
 	var labels := {"left": "◀", "right": "▶", "gas": "ГАЗ", "brake": "ТОРМОЗ", "hand": "РУЧНИК"}
+	if foot:
+		labels.merge({"gas": "ВПЕРЁД", "brake": "НАЗАД", "hand": "БЕГ"}, true)
 	for k in buttons():
 		var b: Array = buttons()[k]
 		draw_circle(b[0], b[1], Color(1, 1, 1, 0.38) if down(k) else Color(0, 0, 0, 0.32))
 		draw_arc(b[0], b[1], 0, TAU, 48, Color(1, 1, 1, 0.55), 3, true)
 		text(labels[k], b[0] + Vector2(0, 10), 40 if k in ["left", "right"] else 24)
-	text("%d км/ч" % speed, Vector2(size.x / 2, size.y - 30), 44)
+	if not foot:
+		text("%d км/ч" % speed, Vector2(size.x / 2, size.y - 30), 44)
 	if combo > 0:
 		text("ДРИФТ  %d" % int(combo), Vector2(size.x / 2, 150), 46, Color(1, 0.75, 0.2))
 	text("Очки: %d   Рекорд: %d" % [score, best], Vector2(170, 40), 24)
