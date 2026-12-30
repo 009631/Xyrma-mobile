@@ -113,15 +113,18 @@ func _ready() -> void:
 			continue
 		used[key] = true
 		var c := {"node": n, "dir": d, "path": [lane_end(n, d)], "pos": lane_start(n, d).lerp(lane_end(n, d), 0.3),
-			"a": Vector2(d).angle(), "v": 0.0, "top": rng.randf_range(8.0, 12.0), "stuck": 0.0, "ghost": 0.0}
+			"a": Vector2(d).angle(), "v": 0.0, "top": rng.randf_range(8.0, 12.0), "stuck": 0.0, "ghost": 0.0,
+			"off": Vector2.ZERO, "turn": 0.0, "kick": Vector2.ZERO, "spin": 0.0, "daze": 0.0}
 		c.model = model(paints[cars.size() % paints.size()], glass, black, tail)
 		add_child(c.model)
 		cars.append(c)
 		place(c)
 
 func place(c: Dictionary) -> void:
-	c.model.position = Vector3(c.pos.x, 0, c.pos.y)
-	c.model.rotation.y = -c.a
+	var at: Vector2 = c.pos + c.off
+	c.model.position = Vector3(at.x, 0, at.y)
+	c.model.rotation.y = -(c.a + c.turn)
+	c.model.rotation.x = clampf(-c.spin * 0.05, -0.12, 0.12)     # кузов кренится от удара
 
 func ahead(c: Dictionary, p: Vector2) -> float:
 	var f := Vector2.from_angle(c.a)
@@ -132,12 +135,22 @@ func ahead(c: Dictionary, p: Vector2) -> float:
 func step(dt: float, player: Vector2) -> void:
 	for c in cars:
 		c.ghost = maxf(0, c.ghost - dt)
+		c.daze = maxf(0, c.daze - dt)
+		c.off = (c.off + c.kick * dt).limit_length(4.5)
+		c.turn += c.spin * dt
+		c.kick *= exp(-dt * 2.8)
+		c.spin *= exp(-dt * 2.4)
+		if c.daze == 0:     # пришёл в себя и возвращается на полосу
+			c.off = c.off.move_toward(Vector2.ZERO, dt * 2.0)
+			c.turn = rotate_toward(wrapf(c.turn, -PI, PI), 0.0, dt * 1.2)
 		var gap := ahead(c, player)
 		if c.ghost == 0:
 			for o in cars:
 				if not is_same(o, c):
 					gap = minf(gap, ahead(c, o.pos))
 		var want: float = c.top * clampf((gap - 6.0) / 12.0, 0, 1)
+		if c.daze > 0 or c.off.length() > 1.0:
+			want = 0.0 if c.daze > 0 else 3.0
 		c.v = move_toward(c.v, want, (16.0 if want < c.v else 5.0) * dt)
 		# взаимная блокировка на перекрёстке: через пару секунд проезжаем
 		c.stuck = c.stuck + dt if c.v < 0.5 else 0.0
@@ -169,24 +182,34 @@ func bump(player) -> float:
 	var hit := 0.0
 	var f := Vector2.from_angle(player.a)
 	for c in cars:
-		if c.pos.distance_squared_to(player.pos) > 40:
+		var cpos: Vector2 = c.pos + c.off
+		if cpos.distance_squared_to(player.pos) > 40:
 			continue
-		var cf := Vector2.from_angle(c.a)
+		var cf := Vector2.from_angle(c.a + c.turn)
 		for po in [1.35, -1.35]:
 			for co in [1.35, -1.35]:
-				var d: Vector2 = (player.pos + f * po) - (c.pos + cf * co)
+				cpos = c.pos + c.off
+				var d: Vector2 = (player.pos + f * po) - (cpos + cf * co)
 				var dist := d.length()
 				if dist < 2.0 and dist > 0.001:
 					var n := d / dist
-					player.pos += n * (2.0 - dist)
+					var overlap := 2.0 - dist
+					player.pos += n * overlap * 0.5
+					c.off = (c.off - n * overlap * 0.5).limit_length(4.5)
 					var vel: Vector2 = f * player.v + f.orthogonal() * -player.vl
-					var into: float = (vel - cf * c.v).dot(n)
+					var into: float = (vel - cf * c.v - c.kick).dot(n)
 					if into < 0:
-						hit = maxf(hit, -into)
-						vel -= n * into * 1.2
+						var j := -into
+						hit = maxf(hit, j)
+						# импульс делится между машинами; удар не в центр закручивает
+						vel += n * j * 0.65
+						c.kick -= n * j * 0.75
+						var arm: Vector2 = cf * co
+						c.spin = clampf(c.spin + arm.cross(-n) * j * 0.22, -5.0, 5.0)
+						c.daze = clampf(j * 0.18, c.daze, 3.0)
+						c.v *= 0.3
 						player.v = vel.dot(f)
 						player.vl = -vel.dot(f.orthogonal()) * 0.6
-						c.v = 0.0
-						if hit > 5:
+						if hit > 9:
 							player.drifting = false
 	return hit

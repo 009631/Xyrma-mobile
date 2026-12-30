@@ -248,7 +248,12 @@ func _physics_process(dt: float) -> void:
 	hud.note = mission.message if mission.message_time > 0 else ""
 	var to: Vector2 = mission.target - car.pos
 	hud.arrow = angle_difference(yaw, to.angle()) if to.length() > mission.radius else INF
-	people.step(dt, car.pos, Vector2(car.v, car.vl).length())
+	if people.walls.is_empty():
+		people.walls = city.boxes
+	var speed_now := Vector2(car.v, car.vl).length()
+	if people.step(dt, car.pos, speed_now, car.a if car.v >= 0 else car.a + PI, foot if on_foot else Vector2.INF):
+		car.v *= 0.93
+		sound.update(dt, car.v, gas, 0.0, 6.0)
 	hud.foot = on_foot
 	hud.can_door = me.position.distance_to(car.position) < 4.0 if on_foot else absf(car.v) < 3.0
 	hud.map_me = foot if on_foot else car.pos
@@ -321,6 +326,12 @@ func walk(dt: float, st: float, gas: float, brake: float, run: bool) -> void:
 	var d := foot - near
 	if d.length() < 1.35:
 		foot = near + (d.normalized() if d.length() > 0.01 else f.orthogonal()) * 1.35
+	for c in traffic.cars:
+		var cp: Vector2 = c.pos + c.off
+		var cf := Vector2.from_angle(c.a + c.turn)
+		var n2: Vector2 = cp + cf * clampf((foot - cp).dot(cf), -1.6, 1.6)
+		if foot.distance_to(n2) < 1.35:
+			foot = n2 + (foot - n2).normalized() * 1.35
 	stride += dt * absf(speed) * 3.0
 	me.position = Vector3(foot.x, 0, foot.y)
 	me.rotation.y = -face
