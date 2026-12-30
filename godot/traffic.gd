@@ -114,7 +114,7 @@ func _ready() -> void:
 		used[key] = true
 		var c := {"node": n, "dir": d, "path": [lane_end(n, d)], "pos": lane_start(n, d).lerp(lane_end(n, d), 0.3),
 			"a": Vector2(d).angle(), "v": 0.0, "top": rng.randf_range(8.0, 12.0), "stuck": 0.0, "ghost": 0.0,
-			"off": Vector2.ZERO, "turn": 0.0, "kick": Vector2.ZERO, "spin": 0.0, "daze": 0.0}
+			"off": Vector2.ZERO, "turn": 0.0, "kick": Vector2.ZERO, "spin": 0.0, "daze": 0.0, "wait": 0.0, "round": 0.0, "side": 1.0}
 		c.model = model(paints[cars.size() % paints.size()], glass, black, tail)
 		add_child(c.model)
 		cars.append(c)
@@ -140,18 +140,32 @@ func step(dt: float, player: Vector2) -> void:
 		c.turn += c.spin * dt
 		c.kick *= exp(-dt * 2.8)
 		c.spin *= exp(-dt * 2.4)
-		if c.daze == 0:     # пришёл в себя и возвращается на полосу
+		c.round = maxf(0, c.round - dt)
+		if c.daze == 0 and c.round == 0:     # пришёл в себя и возвращается на полосу
 			c.off = c.off.move_toward(Vector2.ZERO, dt * 2.0)
 			c.turn = rotate_toward(wrapf(c.turn, -PI, PI), 0.0, dt * 1.2)
-		var gap := ahead(c, player)
+		elif c.daze == 0:     # объезжает игрока
+			c.off = c.off.move_toward(Vector2.from_angle(c.a).orthogonal() * c.side * 3.4, dt * 3.0)
+			c.turn = rotate_toward(wrapf(c.turn, -PI, PI), 0.0, dt * 1.2)
+		var gap := ahead(c, player) if c.round == 0 else INF
+		# игрок стоит на пути дольше пары секунд: выбираем сторону и объезжаем
+		var near: bool = player.distance_to(c.pos + c.off) < 9.0
+		c.wait = c.wait + dt if near and c.v < 1.0 and c.daze == 0 else 0.0
+		if c.wait > 2.0:
+			var across: float = (player - c.pos).dot(Vector2.from_angle(c.a).orthogonal())
+			c.side = -1.0 if across > 0 else 1.0
+			c.round = 4.0
+			c.wait = 0.0
 		if c.ghost == 0:
 			for o in cars:
 				if not is_same(o, c):
 					gap = minf(gap, ahead(c, o.pos))
 		var want: float = c.top * clampf((gap - 6.0) / 12.0, 0, 1)
-		if c.daze > 0 or c.off.length() > 1.0:
+		if c.daze > 0 or (c.off.length() > 1.0 and c.round == 0):
 			want = 0.0 if c.daze > 0 else 3.0
 		c.v = move_toward(c.v, want, (16.0 if want < c.v else 5.0) * dt)
+		if c.round > 0:
+			want = minf(want, 5.0)
 		# взаимная блокировка на перекрёстке: через пару секунд проезжаем
 		c.stuck = c.stuck + dt if c.v < 0.5 else 0.0
 		if c.stuck > 4.0:
