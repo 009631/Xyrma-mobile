@@ -233,6 +233,9 @@ func _physics_process(dt: float) -> void:
 	var hit: float = car.collide(city.boxes)
 	traffic.step(dt, car.pos)
 	hit = maxf(hit, traffic.bump(car))
+	if city.knock(dt, car.pos, car.a, Vector2(car.v, car.vl).length()):
+		car.v *= 0.9
+		hit = maxf(hit, 4.0)
 	car.animate(dt, gas, brake)
 	car.mark()
 	car.smoke_step(dt)

@@ -6,6 +6,38 @@ const ROAD := 16.0      # ширина дороги
 const N := 6            # кварталов по стороне
 var boxes: Array[Rect2] = []   # стены для столкновений
 var half := N * CELL / 2.0
+var trees: Array[Dictionary] = []
+var trunk_mesh: MultiMesh
+var crown_mesh: MultiMesh
+
+# дерево не останавливает машину, а падает; через 20 секунд встаёт снова
+func knock(dt: float, pos: Vector2, heading: float, speed: float) -> bool:
+	var hit := false
+	var f := Vector2.from_angle(heading)
+	for i in trees.size():
+		var t: Dictionary = trees[i]
+		if t.down > 0:
+			t.down -= dt
+			t.fall = minf(1.0, t.fall + dt * 3.0)
+			if t.down <= 0:
+				t.fall = 0.0
+			lean(i)
+		elif speed > 1.0 and t.at.distance_squared_to(pos) < 9.0:
+			var near: Vector2 = pos + f * clampf((t.at - pos).dot(f), -1.8, 1.8)
+			if t.at.distance_to(near) < 1.15:
+				t.down = 20.0
+				t.dir = (t.at - pos).normalized()
+				hit = true
+	return hit
+
+func lean(i: int) -> void:
+	var t: Dictionary = trees[i]
+	var foot := Vector3(t.at.x, 0.1, t.at.y)
+	var axis := Vector3(t.dir.y, 0, -t.dir.x)
+	var turn := Basis(axis, t.fall * t.fall * 1.5) if axis.length() > 0.5 else Basis()
+	for pair in [[trunk_mesh, t.trunk], [crown_mesh, t.crown]]:
+		var tr: Transform3D = pair[1]
+		pair[0].set_instance_transform(i, Transform3D(turn * tr.basis, foot + turn * (tr.origin - foot)))
 
 func mat(c: Color, rough := 0.85, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -24,7 +56,7 @@ func box(size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	add_child(n)
 	return n
 
-func many(mesh: Mesh, list: Array[Transform3D]) -> void:
+func many(mesh: Mesh, list: Array[Transform3D]) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -34,6 +66,7 @@ func many(mesh: Mesh, list: Array[Transform3D]) -> void:
 	var n := MultiMeshInstance3D.new()
 	n.multimesh = mm
 	add_child(n)
+	return mm
 
 func window_texture(rng: RandomNumberGenerator, wall: Color) -> ImageTexture:
 	var img := Image.create(128, 128, false, Image.FORMAT_RGB8)
@@ -148,11 +181,13 @@ func decorate(rng: RandomNumberGenerator) -> void:
 			for t in [-14.0, 0.0, 14.0]:
 				for p in [Vector2(t, -e), Vector2(t, e), Vector2(-e, t), Vector2(e, t)]:
 					if rng.randf() < 0.55:
-						boxes.append(Rect2(cx + p.x - 0.15, cz + p.y - 0.15, 0.3, 0.3))
 						trunks.append(Transform3D(Basis(), Vector3(cx + p.x, 1.4, cz + p.y)))
 						crowns.append(Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.8, 1.15)), Vector3(cx + p.x, 3.2, cz + p.y)))
-	many(trunk, trunks)
-	many(crown, crowns)
+	trunk_mesh = many(trunk, trunks)
+	crown_mesh = many(crown, crowns)
+	for i in trunks.size():
+		trees.append({"at": Vector2(trunks[i].origin.x, trunks[i].origin.z), "trunk": trunks[i], "crown": crowns[i],
+			"fall": 0.0, "down": 0.0, "dir": Vector2.ZERO})
 	# пешеходные переходы у перекрёстков
 	var stripe := BoxMesh.new()
 	stripe.size = Vector3(2.6, 0.02, 0.6)
