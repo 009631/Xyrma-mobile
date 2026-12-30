@@ -20,6 +20,7 @@ var me: Node3D          # игрок пешком
 var on_foot := false
 var parked := Vector2.INF     # где стояла машина до гаража
 var foot := Vector2.ZERO
+var foot_cam := 1.0
 var face := 0.0
 var stride := 0.0
 var cam: Camera3D
@@ -337,16 +338,32 @@ func walk(dt: float, st: float, gas: float, brake: float, run: bool) -> void:
 	me.rotation.y = -face
 	people.pose(me, stride, 0.7 if speed != 0 else 0.0)
 
+func view_blocked(p: Vector2, who: Vector2) -> bool:
+	for r in city.boxes:
+		if r.grow(0.35).has_point(p):
+			return true
+	for t in city.trees:
+		var d: float = p.distance_to(t.at)
+		if d < 2.0 and who.distance_to(t.at) > 2.0:
+			return true
+	return false
+
 func follow(dt: float) -> void:
 	if on_foot:
 		yaw = lerp_angle(yaw, face, minf(1.0, dt * 6.0))
 		var behind := Vector3(cos(yaw), 0, sin(yaw))
 		var at := me.position
-		var eye := at - behind * 4.6 + Vector3(0, 2.6, 0)
-		for r in city.boxes:
-			var g: Rect2 = r.grow(0.8)
-			if g.has_point(Vector2(eye.x, eye.z)):
-				eye = at - behind * 1.2 + Vector3(0, 3.2, 0)
+		var head := at + Vector3(0, 1.6, 0)
+		var full := at - behind * 4.6 + Vector3(0, 2.6, 0)
+		# идём от головы к камере и останавливаемся перед стеной или кроной
+		var k := 1.0
+		for i in range(1, 25):
+			var p := head.lerp(full, i / 24.0)
+			if view_blocked(Vector2(p.x, p.z), Vector2(at.x, at.z)):
+				k = (i - 1) / 24.0
+				break
+		foot_cam = k if k < foot_cam else lerpf(foot_cam, k, minf(1.0, dt * 3.0))
+		var eye := head.lerp(full, foot_cam) + Vector3(0, (1.0 - foot_cam) * 2.2, 0)
 		cam.position = eye
 		cam.look_at(at + behind * 1.5 + Vector3(0, 1.4, 0))
 		return
