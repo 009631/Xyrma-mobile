@@ -21,6 +21,8 @@ var on_foot := false
 var parked := Vector2.INF     # где стояла машина до гаража
 var foot := Vector2.ZERO
 var foot_cam := 1.0
+var height := 0.0
+var rise := 0.0
 var face := 0.0
 var stride := 0.0
 var cam: Camera3D
@@ -198,7 +200,7 @@ func _physics_process(dt: float) -> void:
 	var st := float(hud.down("right") or key(KEY_D) or key(KEY_RIGHT)) - float(hud.down("left") or key(KEY_A) or key(KEY_LEFT))
 	if hud.slider and hud.axis() != 0:
 		st = hud.axis()
-	var gas := float(hud.down("gas") or key(KEY_W) or key(KEY_UP))
+	var gas := maxf(hud.gas(), float(key(KEY_W) or key(KEY_UP)))
 	var brake := float(hud.down("brake") or key(KEY_S) or key(KEY_DOWN))
 	var hand: bool = hud.down("hand") or key(KEY_SPACE)
 	if shots != "" and OS.get_cmdline_user_args().has("--garage") and frame == 5:
@@ -216,7 +218,7 @@ func _physics_process(dt: float) -> void:
 		if frame == 5:
 			on_door()
 		st = 0.0
-		gas = 1.0 if frame > 40 and frame < 90 else 0.0
+		hud.stick = Vector2(0, 1 if frame > 40 and frame < 90 else 0)
 	elif shots != "":   # проверочный заезд: разгон, дрифт вправо, перекладка влево
 		frame += 1
 		gas = 1.0
@@ -225,7 +227,11 @@ func _physics_process(dt: float) -> void:
 		if frame % 30 == 0:
 			print("t=%d v=%.1f beta=%.2f drift=%s pos=%v" % [frame, car.v, car.beta, car.drifting, car.pos])
 	if on_foot:
-		walk(dt, st, gas, brake, hand)
+		var move: Vector2 = hud.stick
+		var keys := Vector2(st, gas - brake)
+		if keys != Vector2.ZERO:
+			move = keys.limit_length(1.0)
+		walk(dt, move, hud.down("jump") or key(KEY_SPACE))
 		st = 0.0
 		gas = 0.0
 		brake = 0.0
@@ -301,6 +307,8 @@ func on_door() -> void:
 			return
 		on_foot = true
 		face = car.a
+		yaw = car.a
+		height = 0.0
 		foot = car.pos + Vector2.from_angle(car.a - PI / 2) * 1.8   # выходим слева
 		car.v = 0.0
 		car.vl = 0.0
@@ -312,9 +320,21 @@ func on_door() -> void:
 	me.visible = on_foot
 	me.position = Vector3(foot.x, 0, foot.y)
 
-func walk(dt: float, st: float, gas: float, brake: float, run: bool) -> void:
-	face += st * dt * 2.6
-	var speed := (6.0 if run else 3.0) * gas - 2.0 * brake
+func walk(dt: float, move: Vector2, jump: bool) -> void:
+	# идём туда, куда отклонён джойстик, относительно камеры
+	var amount := move.length() if move.length() > 0.15 else 0.0
+	var speed := 0.0
+	if amount > 0:
+		face = lerp_angle(face, yaw + atan2(move.x, move.y), minf(1.0, dt * 12.0))
+		speed = 6.5 if amount > 0.92 else 3.2 * amount
+	yaw += move.x * dt * 1.6 * float(amount > 0) + hud.look * 0.006
+	hud.look = 0.0
+	if jump and height == 0.0:
+		rise = 5.6
+	rise -= 14.0 * dt
+	height = maxf(0.0, height + rise * dt)
+	if height == 0.0:
+		rise = 0.0
 	foot += Vector2.from_angle(face) * speed * dt
 	for r in city.boxes:
 		var g: Rect2 = r.grow(0.4)
@@ -322,21 +342,22 @@ func walk(dt: float, st: float, gas: float, brake: float, run: bool) -> void:
 			var push := [Vector2(g.position.x, foot.y), Vector2(g.end.x, foot.y), Vector2(foot.x, g.position.y), Vector2(foot.x, g.end.y)]
 			push.sort_custom(func(m, n): return m.distance_squared_to(foot) < n.distance_squared_to(foot))
 			foot = push[0]
-	var f := Vector2.from_angle(car.a)
-	var near: Vector2 = car.pos + f * clampf((foot - car.pos).dot(f), -1.6, 1.6)
-	var d := foot - near
-	if d.length() < 1.35:
-		foot = near + (d.normalized() if d.length() > 0.01 else f.orthogonal()) * 1.35
-	for c in traffic.cars:
-		var cp: Vector2 = c.pos + c.off
-		var cf := Vector2.from_angle(c.a + c.turn)
-		var n2: Vector2 = cp + cf * clampf((foot - cp).dot(cf), -1.6, 1.6)
-		if foot.distance_to(n2) < 1.35:
-			foot = n2 + (foot - n2).normalized() * 1.35
-	stride += dt * absf(speed) * 3.0
-	me.position = Vector3(foot.x, 0, foot.y)
+	if height < 0.7:   # через машину можно перепрыгнуть
+		var f := Vector2.from_angle(car.a)
+		var near: Vector2 = car.pos + f * clampf((foot - car.pos).dot(f), -1.6, 1.6)
+		var d := foot - near
+		if d.length() < 1.35:
+			foot = near + (d.normalized() if d.length() > 0.01 else f.orthogonal()) * 1.35
+		for c in traffic.cars:
+			var cp: Vector2 = c.pos + c.off
+			var cf := Vector2.from_angle(c.a + c.turn)
+			var n2: Vector2 = cp + cf * clampf((foot - cp).dot(cf), -1.6, 1.6)
+			if foot.distance_to(n2) < 1.35:
+				foot = n2 + (foot - n2).normalized() * 1.35
+	stride += dt * speed * 3.0
+	me.position = Vector3(foot.x, height, foot.y)
 	me.rotation.y = -face
-	people.pose(me, stride, 0.7 if speed != 0 else 0.0)
+	people.pose(me, stride, 1.0 if height > 0 else (0.7 if speed != 0 else 0.0))
 
 func view_blocked(p: Vector2, who: Vector2) -> bool:
 	for r in city.boxes:
@@ -350,9 +371,8 @@ func view_blocked(p: Vector2, who: Vector2) -> bool:
 
 func follow(dt: float) -> void:
 	if on_foot:
-		yaw = lerp_angle(yaw, face, minf(1.0, dt * 6.0))
 		var behind := Vector3(cos(yaw), 0, sin(yaw))
-		var at := me.position
+		var at := Vector3(me.position.x, me.position.y * 0.4, me.position.z)
 		var head := at + Vector3(0, 1.6, 0)
 		var full := at - behind * 4.6 + Vector3(0, 2.6, 0)
 		# идём от головы к камере и останавливаемся перед стеной или кроной

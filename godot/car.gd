@@ -286,6 +286,11 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	else:
 		if gas > 0:
 			acc = 11.0 * power() * (1.0 - clampf(v / top_speed(), 0, 1) * 0.85)
+			# неполный газ: тяга слабее и скорость держится ниже
+			if gas < 0.99:
+				acc *= gas
+				if v > top_speed() * lerpf(0.15, 1.0, gas):
+					acc = -(1.5 + v * 0.03)
 			if v < 0:
 				acc = 18.0
 		if brake > 0:

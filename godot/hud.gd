@@ -13,6 +13,12 @@ var slider := true       # руль ползунком, иначе две кно
 var steer_finger := -1
 var steer_x := 0.0
 var garage := false
+var gas_finger := -1
+var gas_level := 0.0
+var stick_finger := -1
+var stick := Vector2.ZERO   # x вправо, y вперёд
+var look_finger := -1
+var look := 0.0             # свайп камеры пешком
 var shown := 0          # машина на витрине
 var owned := [0]
 var current := 0
@@ -36,11 +42,77 @@ var map_cars: Array = []
 
 func buttons() -> Dictionary:
 	var s := size
+	if foot:
+		return {"jump": [Vector2(s.x - 150, s.y - 150), 92.0]}
 	return {
 		"left": [Vector2(120, s.y - 130), 78.0], "right": [Vector2(300, s.y - 130), 78.0],
-		"gas": [Vector2(s.x - 120, s.y - 150), 92.0], "brake": [Vector2(s.x - 300, s.y - 100), 72.0],
-		"hand": [Vector2(s.x - 285, s.y - 270), 62.0],
+		"brake": [Vector2(s.x - 300, s.y - 100), 72.0], "hand": [Vector2(s.x - 285, s.y - 270), 62.0],
 	}
+
+func gas_pad() -> Rect2:
+	return Rect2(size.x - 190, size.y - 320, 160, 295)
+
+func gas_value(y: float) -> float:
+	return clampf((gas_pad().end.y - 30 - y) / (gas_pad().size.y - 75), 0.08, 1.0)
+
+func gas() -> float:
+	return gas_level if gas_finger >= 0 else 0.0
+
+func stick_at() -> Vector2:
+	return Vector2(190, size.y - 170)
+
+func stick_value(p: Vector2) -> Vector2:
+	var d := (p - stick_at()) / 100.0
+	return Vector2(d.x, -d.y).limit_length(1.0)
+
+func release() -> void:
+	held.clear()
+	steer_finger = -1
+	gas_finger = -1
+	stick_finger = -1
+	look_finger = -1
+	stick = Vector2.ZERO
+
+# ползунок газа, джойстик и обзор; true — касание занято
+func analog(e: InputEvent) -> bool:
+	if e is InputEventScreenTouch:
+		if not e.pressed:
+			if e.index == gas_finger:
+				gas_finger = -1
+				return true
+			if e.index == stick_finger:
+				stick_finger = -1
+				stick = Vector2.ZERO
+				return true
+			if e.index == look_finger:
+				look_finger = -1
+				return true
+			return false
+		var p: Vector2 = e.position
+		if foot:
+			if p.distance_to(stick_at()) < 190:
+				stick_finger = e.index
+				stick = stick_value(p)
+				return true
+			var on_button := p.distance_to(mute_at()) < 48 or p.distance_to(garage_at()) < 48 or (can_door and p.distance_to(door_at()) < 52)
+			if p.x > size.x / 2 and which(p) == "" and not on_button:
+				look_finger = e.index
+				return true
+		elif gas_pad().grow(30).has_point(p) and not (can_door and p.distance_to(door_at()) < 52):
+			gas_finger = e.index
+			gas_level = gas_value(p.y)
+			return true
+	elif e is InputEventScreenDrag:
+		if e.index == gas_finger:
+			gas_level = gas_value(e.position.y)
+			return true
+		if e.index == stick_finger:
+			stick = stick_value(e.position)
+			return true
+		if e.index == look_finger:
+			look += e.relative.x
+			return true
+	return false
 
 func mute_at() -> Vector2:
 	return Vector2(size.x - 70, 100)
@@ -140,7 +212,9 @@ func mode_rect() -> Rect2:
 	return Rect2(24, 24, 280, 56)
 
 func _input(e: InputEvent) -> void:
-	if slider and not garage:
+	if not garage and analog(e):
+		return
+	if slider and not garage and not foot:
 		if e is InputEventScreenTouch:
 			if e.pressed and pad().grow(40).has_point(e.position):
 				steer_finger = e.index
@@ -160,10 +234,10 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventScreenTouch and e.pressed and e.position.distance_to(garage_at()) < 48:
 		garage = true
 		shown = current
-		held.clear()
+		release()
 		changed.emit()
 	elif e is InputEventScreenTouch and e.pressed and can_door and e.position.distance_to(door_at()) < 52:
-		held.clear()
+		release()
 		door.emit()
 	elif e is InputEventScreenTouch:
 		if e.pressed and e.position.distance_to(mute_at()) < 48:
@@ -231,10 +305,20 @@ func _draw() -> void:
 	draw_circle(garage_at(), 40, Color(0, 0, 0, 0.32))
 	draw_arc(garage_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
 	text("гараж", garage_at() + Vector2(0, 7), 20)
-	var labels := {"left": "◀", "right": "▶", "gas": "ГАЗ", "brake": "ТОРМОЗ", "hand": "РУЧНИК"}
+	var labels := {"left": "◀", "right": "▶", "brake": "ТОРМОЗ", "hand": "РУЧНИК", "jump": "ПРЫЖОК"}
 	if foot:
-		labels.merge({"gas": "ВПЕРЁД", "brake": "НАЗАД", "hand": "БЕГ"}, true)
-	if slider:
+		draw_circle(stick_at(), 110, Color(0, 0, 0, 0.26))
+		draw_arc(stick_at(), 110, 0, TAU, 48, Color(1, 1, 1, 0.4), 3, true)
+		draw_circle(stick_at() + Vector2(stick.x, -stick.y) * 75.0, 52, Color(1, 1, 1, 0.45 if stick_finger >= 0 else 0.25))
+	else:
+		var g := gas_pad()
+		draw_rect(g, Color(0, 0, 0, 0.26))
+		var h := gas() * (g.size.y - 8)
+		draw_rect(Rect2(g.position.x + 4, g.end.y - 4 - h, g.size.x - 8, h), Color(0.95, 0.6, 0.1, 0.5))
+		draw_rect(g, Color(1, 1, 1, 0.4), false, 3)
+		text("▲", Vector2(g.get_center().x, g.position.y + 45), 34, Color(1, 1, 1, 0.6))
+		text("ГАЗ" if gas_finger < 0 else "%d%%" % roundi(gas() * 100), Vector2(g.get_center().x, g.end.y - 40), 30)
+	if slider and not foot:
 		var r := pad()
 		var c := r.get_center()
 		draw_rect(r, Color(0, 0, 0, 0.26))
