@@ -38,6 +38,7 @@ var map_me := Vector2.ZERO
 var map_dir := 0.0
 var map_car := Vector2.ZERO
 var map_goal := Vector2.ZERO
+var goal_color := Color(1, 0.8, 0.15)
 var map_cars: Array = []
 
 func buttons() -> Dictionary:
@@ -146,7 +147,7 @@ func draw_map() -> void:
 		draw_circle(to_map.call(p), 2.5, Color(0.6, 0.75, 1.0))
 	if foot:
 		draw_circle(to_map.call(map_car), 5, Color(0.3, 0.6, 1.0))
-	draw_circle(to_map.call(map_goal), 7, Color(1, 0.8, 0.15))
+	draw_circle(to_map.call(map_goal), 7, goal_color)
 	var t := Transform2D(map_dir + PI / 2, to_map.call(map_me))
 	draw_colored_polygon(PackedVector2Array([t * Vector2(0, -10), t * Vector2(7, 7), t * Vector2(-7, 7)]), Color(1, 0.35, 0.3))
 
@@ -344,7 +345,7 @@ func _draw() -> void:
 	if arrow != INF:     # стрелка к цели относительно камеры
 		var c := Vector2(size.x / 2, 76)
 		var t := Transform2D(arrow, c)
-		draw_colored_polygon(PackedVector2Array([t * Vector2(0, -24), t * Vector2(15, 14), t * Vector2(0, 6), t * Vector2(-15, 14)]), Color(1, 0.8, 0.2))
+		draw_colored_polygon(PackedVector2Array([t * Vector2(0, -24), t * Vector2(15, 14), t * Vector2(0, 6), t * Vector2(-15, 14)]), goal_color)
 	draw_circle(mute_at(), 40, Color(0, 0, 0, 0.32))
 	draw_arc(mute_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
 	text("тихо" if muted else "звук", mute_at() + Vector2(0, 7), 22, Color(1, 0.5, 0.4) if muted else Color.WHITE)

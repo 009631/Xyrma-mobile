@@ -21,6 +21,8 @@ var on_foot := false
 var parked := Vector2.INF     # где стояла машина до гаража
 var foot := Vector2.ZERO
 var foot_cam := 1.0
+var near_walls: Array = []
+var near_trees: Array = []
 var height := 0.0
 var rise := 0.0
 var face := 0.0
@@ -266,6 +268,7 @@ func _physics_process(dt: float) -> void:
 	hud.map_me = foot if on_foot else car.pos
 	hud.map_dir = face if on_foot else car.a
 	hud.map_goal = mission.target
+	hud.goal_color = Color(mission.beam_mat.albedo_color, 1.0)
 	hud.map_cars = traffic.cars.map(func(c): return c.pos)
 	hud.map_car = car.pos
 	if on_foot:
@@ -360,10 +363,10 @@ func walk(dt: float, move: Vector2, jump: bool) -> void:
 	people.pose(me, stride, 1.0 if height > 0 else (0.7 if speed != 0 else 0.0))
 
 func view_blocked(p: Vector2, who: Vector2) -> bool:
-	for r in city.boxes:
+	for r in near_walls:
 		if r.grow(0.35).has_point(p):
 			return true
-	for t in city.trees:
+	for t in near_trees:
 		var d: float = p.distance_to(t.at)
 		if d < 2.0 and who.distance_to(t.at) > 2.0:
 			return true
@@ -377,6 +380,11 @@ func follow(dt: float) -> void:
 		var full := at - behind * 4.6 + Vector3(0, 2.6, 0)
 		# идём от головы к камере и останавливаемся перед стеной или кроной
 		var k := 1.0
+		# проверяем только то, что рядом, иначе кадры проседают
+		var here := Vector2(at.x, at.z)
+		var reach := Rect2(here - Vector2(6, 6), Vector2(12, 12))
+		near_walls = city.boxes.filter(func(r): return r.intersects(reach))
+		near_trees = city.trees.filter(func(t): return here.distance_squared_to(t.at) < 64.0)
 		for i in range(1, 25):
 			var p := head.lerp(full, i / 24.0)
 			if view_blocked(Vector2(p.x, p.z), Vector2(at.x, at.z)):
