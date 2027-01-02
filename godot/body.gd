@@ -54,6 +54,7 @@ static func build(parent: Node3D, paint: Material, glass: Material, black: Mater
 		var low: float = s[2]
 		for ax in AXLES:
 			var d: float = absf(px - ax)
+			w += 0.065 * smoothstep(0.75, 0.15, d)     # раздутые крылья
 			if d < ARCH:
 				low = maxf(low, 0.37 + sqrt(ARCH * ARCH - d * d))
 		low = minf(low, s[3] - 0.05)
@@ -92,3 +93,20 @@ static func build(parent: Node3D, paint: Material, glass: Material, black: Mater
 			quad(roof if painted else win, cab[i][j], cab[i + 1][j], cab[i + 1][j + 1], cab[i][j + 1])
 	commit(win, glass, parent)
 	commit(roof, paint, parent)
+
+# полоса или накладка, повторяющая верх кузова между x0 и x1 на расстоянии z0..z1 от середины
+static func stripe(parent: Node3D, m: Material, shape: Dictionary, x0: float, x1: float, z0: float, z1: float) -> void:
+	var st := begin()
+	var x := x0
+	while x < x1 - 0.001:
+		var nx := minf(x + 0.09, x1)
+		var p := []
+		for px in [x, nx]:
+			var s := at(shape.hull, px)
+			for z in [z0, z1]:
+				var edge: float = s[1] * 0.45
+				var y: float = lerpf(s[4] + 0.01, s[4], clampf(absf(z) / edge, 0, 1))
+				p.append(Vector3(px, y + 0.012, z))
+		quad(st, p[0], p[2], p[3], p[1])
+		x = nx
+	commit(st, m, parent)

@@ -78,31 +78,123 @@ func build(index: int, color: Color) -> void:
 	var glass := mat(Color(0.08, 0.12, 0.18), 0.1, 0.7)
 	var black := mat(Color(0.05, 0.05, 0.06), 0.7)
 	Body.build(body, paint, glass, black, spec)
-	if spec.spoiler:
-		part(Vector3(0.36, 0.05, 1.72), Vector3(-2.06, 1.19, 0), black)
-		for z in [-0.55, 0.55]:
-			part(Vector3(0.1, 0.22, 0.06), Vector3(-2.02, 1.08, z), black)
-	for z in [-0.92, 0.92]:
-		part(Vector3(0.14, 0.11, 0.24), Vector3(spec.mirror.x, spec.mirror.y, z), paint)        # зеркала
-		part(Vector3(1.85, 0.12, 0.1), Vector3(0.02, 0.32, z * 0.95), black)  # пороги
-	part(Vector3(0.12, 0.16, 1.3), Vector3(2.29, 0.42, 0), black)             # решётка
-	part(Vector3(0.34, 0.14, 1.5), Vector3(-2.16, 0.42, 0), black)            # диффузор
-	for x in [1.42, -1.38]:
-		part(Vector3(0.92, 0.46, 1.36), Vector3(x, 0.56, 0), black)           # ниши арок
+	var chrome := mat(Color(0.8, 0.8, 0.85), 0.2, 1.0)
+	var head := glow(Color(0.9, 0.95, 1.0))
+	var tail := glow(Color(1, 0.04, 0.03))
+	var white := mat(Color(0.93, 0.93, 0.95) if color.get_luminance() < 0.7 else Color(0.07, 0.07, 0.08), 0.3, 0.3)
+	for side in [-1.0, 1.0]:
+		var z: float = side
+		# зеркала на ножках, пороги, ручки дверей
+		var mr: Vector2 = spec.mirror
+		part(Vector3(0.08, 0.05, 0.2), Vector3(mr.x, mr.y - 0.05, z * 0.86), black)
+		part(Vector3(0.2, 0.12, 0.22), Vector3(mr.x - 0.02, mr.y + 0.01, z * 1.01), paint)
+		part(Vector3(1.9, 0.11, 0.13), Vector3(0.02, 0.31, z * 0.9), black)
+		part(Vector3(0.17, 0.035, 0.03), Vector3(-0.45, 0.82, z * (Body.at(spec.hull, -0.45)[1] + 0.012)), chrome)
+		# стык двери и боковой воздухозаборник
+		part(Vector3(0.018, 0.5, 0.02), Vector3(0.55, 0.64, z * (Body.at(spec.hull, 0.55)[1] + 0.002)), black)
+		part(Vector3(0.018, 0.5, 0.02), Vector3(-0.62, 0.64, z * (Body.at(spec.hull, -0.62)[1] + 0.002)), black)
+		part(Vector3(0.22, 0.1, 0.03), Vector3(0.82, 0.62, z * (Body.at(spec.hull, 0.82)[1] + 0.005)), black)
+		# фары: тёмный корпус, линза и ходовой огонь
+		var hz: float = z * 0.48
+		part(Vector3(0.14, 0.12, 0.42), Vector3(2.22, spec.head - 0.04, hz), black)
+		part(Vector3(0.05, 0.055, 0.22), Vector3(2.295, spec.head - 0.025, hz + z * 0.06), head)
+		part(Vector3(0.05, 0.02, 0.38), Vector3(2.295, spec.head - 0.09, hz), head)
+	# передняя губа, решётка, задний диффузор с рёбрами
+	part(Vector3(0.3, 0.05, 1.5), Vector3(2.2, 0.31, 0), black)
+	part(Vector3(0.1, 0.15, 0.86), Vector3(2.285, 0.45, 0), black)
+	part(Vector3(0.32, 0.16, 1.55), Vector3(-2.17, 0.43, 0), black)
+	for z in [-0.34, 0.0, 0.34]:
+		part(Vector3(0.24, 0.13, 0.03), Vector3(-2.28, 0.37, z), black)
+	for z in [-0.62, -0.46, 0.46, 0.62]:
+		part(Vector3(0.16, 0.1, 0.11), Vector3(-2.3, 0.44, z), chrome)
+		part(Vector3(0.02, 0.07, 0.08), Vector3(-2.385, 0.44, z), black)
+	part(Vector3(0.04, 0.12, 0.42), Vector3(-2.265, spec.tail - 0.14, 0), white)      # номер
+	match index:
+		0:   # спорткар: сплошная полоса фонарей и антикрыло
+			part(Vector3(0.07, 0.07, 1.46), Vector3(-2.255, spec.tail + 0.03, 0), tail)
+			part(Vector3(0.38, 0.045, 1.8), Vector3(-2.06, 1.22, 0), black)
+			for z in [-0.9, 0.9]:
+				part(Vector3(0.42, 0.16, 0.04), Vector3(-2.06, 1.22, z), paint)
+			for z in [-0.52, 0.52]:
+				part(Vector3(0.1, 0.24, 0.05), Vector3(-2.02, 1.09, z), black)
+			for z in [-0.34, 0.34]:
+				Body.stripe(body, black, spec, 1.05, 1.8, z - 0.09, z + 0.09)
+		1:   # хэтчбек: высокие фонари, рейлинги, козырёк
+			for z in [-0.72, 0.72]:
+				part(Vector3(0.07, 0.3, 0.14), Vector3(-2.25, spec.tail, z), tail)
+				part(Vector3(1.5, 0.04, 0.05), Vector3(-0.95, 1.66, z * 0.72), chrome)
+			part(Vector3(0.34, 0.05, 1.2), Vector3(-1.9, 1.56, 0), black)
+		2:   # маслкар: двойные полосы, ковш на капоте, круглый задний спойлер
+			for z in [-0.24, 0.24]:
+				Body.stripe(body, white, spec, 0.48, 2.28, z - 0.13, z + 0.13)
+				Body.stripe(body, white, spec, -2.22, -1.72, z - 0.13, z + 0.13)
+				part(Vector3(0.6, 0.012, 0.26), Vector3(-0.75, 1.414, z), white)
+			part(Vector3(0.62, 0.12, 0.5), Vector3(1.15, 1.08, 0), black)
+			part(Vector3(0.22, 0.1, 1.76), Vector3(-2.14, 1.04, 0), paint)
+			for z in [-0.68, -0.48, 0.48, 0.68]:
+				part(Vector3(0.07, 0.13, 0.15), Vector3(-2.255, spec.tail, z), tail)
 	if tune.neon > 0:
 		neon()
-	var chrome := mat(Color(0.8, 0.8, 0.85), 0.2, 1.0)
-	for z in [-0.45, -0.3]:
-		part(Vector3(0.2, 0.09, 0.09), Vector3(-2.3, 0.45, z), chrome)
-	var head := mat(Color(1, 0.96, 0.85))
-	head.emission_enabled = true
-	head.emission = Color(1, 0.95, 0.8)
-	var tail := mat(Color(1, 0.05, 0.05))
-	tail.emission_enabled = true
-	tail.emission = Color(1, 0, 0)
-	for z in [-0.62, 0.62]:
-		part(Vector3(0.12, 0.07, 0.34), Vector3(2.19, spec.head, z * 0.72), head)
-		part(Vector3(0.08, 0.1, 0.42), Vector3(-2.25, spec.tail, z * 0.95), tail)
+
+func glow(c: Color) -> StandardMaterial3D:
+	var m := mat(c)
+	m.emission_enabled = true
+	m.emission = c
+	return m
+
+# колесо одной сеткой на три материала: так красивее и дешевле для телефона
+func wheel_mesh() -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var lay := Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO)
+	var rubber := mat(Color(0.035, 0.035, 0.04), 0.9)
+	var alloy := mat(Color(0.82, 0.83, 0.87), 0.22, 0.95)
+	var dark := mat(Color(0.12, 0.12, 0.14), 0.5, 0.6)
+
+	var tyre := SurfaceTool.new()
+	var t := TorusMesh.new()
+	t.inner_radius = 0.24
+	t.outer_radius = 0.39
+	t.rings = 24
+	t.ring_segments = 8
+	tyre.append_from(t, 0, Transform3D(lay.basis.scaled(Vector3(1, 1, 2.0)), Vector3.ZERO))
+	tyre.set_material(rubber)
+	tyre.commit(out)
+
+	var disc := SurfaceTool.new()
+	var c := CylinderMesh.new()
+	c.top_radius = 0.25
+	c.bottom_radius = 0.25
+	c.height = 0.18
+	c.radial_segments = 20
+	c.rings = 0
+	disc.append_from(c, 0, lay)
+	disc.set_material(dark)
+	disc.commit(out)
+
+	var rim := SurfaceTool.new()
+	var lip := TorusMesh.new()
+	lip.inner_radius = 0.228
+	lip.outer_radius = 0.272
+	lip.rings = 24
+	lip.ring_segments = 6
+	var hub := CylinderMesh.new()
+	hub.top_radius = 0.07
+	hub.bottom_radius = 0.07
+	hub.height = 0.06
+	hub.radial_segments = 12
+	hub.rings = 0
+	var bar := BoxMesh.new()
+	bar.size = Vector3(0.18, 0.035, 0.035)
+	for z in [-0.135, 0.135]:
+		rim.append_from(lip, 0, Transform3D(lay.basis, Vector3(0, 0, z)))
+		rim.append_from(hub, 0, Transform3D(lay.basis, Vector3(0, 0, z)))
+		for i in 5:
+			for twin in [-0.14, 0.14]:
+				var an: float = TAU * i / 5 + twin
+				rim.append_from(bar, 0, Transform3D(Basis(Vector3.BACK, an), Vector3(cos(an), sin(an), 0) * 0.15 + Vector3(0, 0, z)))
+	rim.set_material(alloy)
+	rim.commit(out)
+	return out
 
 # свечение под днищем
 func neon() -> void:
@@ -130,38 +222,23 @@ func _ready() -> void:
 	body = Node3D.new()
 	add_child(body)
 	build(0, Shapes.COLORS[0])
-	var black := mat(Color(0.05, 0.05, 0.06), 0.7)
-	var tyre := CylinderMesh.new()
-	tyre.top_radius = 0.37
-	tyre.bottom_radius = 0.37
-	tyre.height = 0.3
-	tyre.material = black
-	var rim := CylinderMesh.new()
-	rim.top_radius = 0.23
-	rim.bottom_radius = 0.23
-	rim.height = 0.32
-	rim.radial_segments = 16
-	rim.material = mat(Color(0.75, 0.76, 0.8), 0.25, 0.9)
+	var wheel := wheel_mesh()
+	var caliper := BoxMesh.new()
+	caliper.size = Vector3(0.09, 0.17, 0.25)
+	caliper.material = mat(Color(0.9, 0.08, 0.06), 0.4, 0.3)
 	for x in [1.42, -1.38]:
-		for z in [-0.83, 0.83]:
+		for z in [-0.86, 0.86]:
 			var pivot := Node3D.new()
-			pivot.position = Vector3(x, 0.37, z)
+			pivot.position = Vector3(x, 0.39, z)
 			var spin := Node3D.new()
 			pivot.add_child(spin)
-			for m in [tyre, rim]:
-				var n := MeshInstance3D.new()
-				n.mesh = m
-				n.rotation.x = PI / 2
-				spin.add_child(n)
-			for i in 5:
-				var spoke := MeshInstance3D.new()
-				var sm := BoxMesh.new()
-				sm.size = Vector3(0.21, 0.055, 0.34)
-				sm.material = black
-				spoke.mesh = sm
-				spoke.rotation.z = TAU * i / 5
-				spoke.position = Vector3(cos(spoke.rotation.z), sin(spoke.rotation.z), 0) * 0.11
-				spin.add_child(spoke)
+			var n := MeshInstance3D.new()
+			n.mesh = wheel
+			spin.add_child(n)
+			var cal := MeshInstance3D.new()      # суппорт не крутится
+			cal.mesh = caliper
+			cal.position = Vector3(-0.17, 0.05, 0)
+			pivot.add_child(cal)
 			add_child(pivot)
 			wheels.append(spin)
 			if x > 0:
