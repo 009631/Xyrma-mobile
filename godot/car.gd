@@ -15,6 +15,7 @@ var v := 0.0             # вперёд
 var vl := 0.0            # вбок
 var steer := 0.0
 var spinning := false
+var slide_side := 0.0     # каким боком вперёд скользим
 var grace := 0.0          # после скольжения боком не считать это перекрутом
 var spin_out := 0.0       # перекрутил: машину разворачивает
 var lock := 0.0           # сколько руль держат до упора
@@ -342,8 +343,11 @@ func spin(dt: float, st_in: float, gas: float) -> void:
 	var world := f * v + f.orthogonal() * -vl
 	if spin_out <= 0 and (world.length() > 6.0 or gas <= 0.4):
 		# ручник держат: машина встаёт боком и так скользит
-		var side := signf(st_in) if absf(st_in) > 0.3 else signf(angle_difference(world.angle(), a))
-		var next := rotate_toward(a, world.angle() + side * PI / 2, 3.6 * dt) if world.length() > 0.5 else a
+		# бок меняется только на хорошей скорости, а на ползущей машина держит угол и не крутится
+		if absf(st_in) > 0.3 and world.length() > 11.0:
+			slide_side = signf(st_in)
+		var turn_speed := 3.6 * clampf((world.length() - 2.0) / 5.0, 0.0, 1.0)
+		var next := rotate_toward(a, world.angle() + slide_side * PI / 2, turn_speed * dt) if world.length() > 0.5 else a
 		yaw_rate = angle_difference(a, next) / dt
 		a = next
 	else:
@@ -369,6 +373,7 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	hand_time = hand_time + dt if hand and absf(st_in) > 0.8 else 0.0
 	if not spinning and hand_time > 0.3 and (speed > 6 or gas > 0.4):
 		spinning = true
+		slide_side = signf(st_in)
 		yaw_rate = signf(st_in) * 2.0
 	# старт с полным газом: колёса срываются в букс
 	if speed < 2.0 and gas > 0.85 and brake < 0.1 and not hand and not spinning:

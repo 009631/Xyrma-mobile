@@ -20,6 +20,7 @@ var mission
 var people
 var police
 var cop_hit := 0.0
+var cam_hold := false
 var me: Node3D          # игрок пешком
 var on_foot := false
 var parked := Vector2.INF     # где стояла машина до гаража
@@ -465,8 +466,13 @@ func follow(dt: float) -> void:
 	var target := yaw
 	if speed > 7.0:
 		target = lerp_angle(car.a, car.course, 0.75) if car.v > 0 and not car.spinning else car.course
-	elif not car.spinning and car.v >= -0.5:
+	elif not car.spinning and not cam_hold and car.v >= -0.5:
 		target = car.a
+	# остановился после скольжения боком - камера не облетает стоящую машину, пока не тронешься
+	if car.spinning:
+		cam_hold = true
+	elif speed > 2.5:
+		cam_hold = false
 	yaw = lerp_angle(yaw, target, 1.0 - exp(-dt * lerpf(2.5, 5.0, clampf(speed / 30.0, 0, 1))))
 	if hud.look != 0.0 or hud.look_y != 0.0:
 		orbit = wrapf(orbit + hud.look * 0.007, -PI, PI)
