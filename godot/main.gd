@@ -21,6 +21,9 @@ var on_foot := false
 var parked := Vector2.INF     # где стояла машина до гаража
 var foot := Vector2.ZERO
 var foot_cam := 1.0
+var orbit := 0.0
+var tilt := 0.0
+var look_wait := 0.0
 var near_walls: Array = []
 var near_trees: Array = []
 var height := 0.0
@@ -320,6 +323,8 @@ func on_door() -> void:
 	elif foot.distance_to(car.pos) < 4.0:
 		on_foot = false
 		yaw = car.a
+		orbit = 0.0
+		tilt = 0.0
 	me.visible = on_foot
 	me.position = Vector3(foot.x, 0, foot.y)
 
@@ -395,15 +400,30 @@ func follow(dt: float) -> void:
 		cam.position = eye
 		cam.look_at(at + behind * 1.5 + Vector3(0, 1.4, 0))
 		return
-	var target: float = car.a
-	if car.spinning:     # камера не крутится вместе с машиной
-		target = car.course if Vector2(car.v, car.vl).length() > 4.0 else yaw
-	elif car.drifting:
-		target = car.course + angle_difference(car.course, car.a) * 0.22
-	yaw = lerp_angle(yaw, target, 1.0 - exp(-dt * 4.2))
-	var back := Vector3(cos(yaw), 0, sin(yaw))
+	# камера как в GTA V: смотрит по направлению движения, пальцем можно оглядеться,
+	# через пару секунд сама возвращается за машину
+	var speed := Vector2(car.v, car.vl).length()
+	var target := yaw
+	if speed > 7.0:
+		target = lerp_angle(car.a, car.course, 0.75) if car.v > 0 and not car.spinning else car.course
+	elif not car.spinning and car.v >= -0.5:
+		target = car.a
+	yaw = lerp_angle(yaw, target, 1.0 - exp(-dt * lerpf(2.5, 5.0, clampf(speed / 30.0, 0, 1))))
+	if hud.look != 0.0 or hud.look_y != 0.0:
+		orbit = wrapf(orbit + hud.look * 0.007, -PI, PI)
+		tilt = clampf(tilt + hud.look_y * 0.012, -0.8, 3.0)
+		hud.look = 0.0
+		hud.look_y = 0.0
+		look_wait = 1.8
+	if hud.look_finger < 0:
+		look_wait -= dt
+		if look_wait <= 0.0:
+			orbit = lerp_angle(orbit, 0.0, 1.0 - exp(-dt * 3.0))
+			tilt = lerpf(tilt, 0.0, 1.0 - exp(-dt * 3.0))
+	var back := Vector3(cos(yaw + orbit), 0, sin(yaw + orbit))
 	var at: Vector3 = car.position
-	var eye := at - back * 6.8 + Vector3(0, 2.5, 0)
+	var far := 6.2 + clampf(speed / 45.0, 0, 1) * 1.0
+	var eye := at - back * far + Vector3(0, 2.2 + tilt, 0)
 	# камера не заходит в стены
 	for i in range(1, 11):
 		var p := at.lerp(eye, i / 10.0)
@@ -424,7 +444,7 @@ func follow(dt: float) -> void:
 			eye.z = push[0].y
 	cam.fov = lerpf(cam.fov, 66.0 + clampf(absf(car.v) / 45.0, 0, 1) * 12.0, minf(1.0, dt * 3.0))
 	cam.position = eye
-	cam.look_at(at + back * 2.0 + Vector3(0, 1.0, 0))
+	cam.look_at(at + back * 2.2 + Vector3(0, 1.15, 0))
 	if OS.get_cmdline_user_args().has("--orbit"):
 		cam.position = at + Vector3(cos(frame * 0.05), 0.35, sin(frame * 0.05)) * 5.0
 		cam.look_at(at + Vector3(0, 0.6, 0))

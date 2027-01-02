@@ -14,6 +14,7 @@ var v := 0.0             # вперёд
 var vl := 0.0            # вбок
 var steer := 0.0
 var spinning := false
+var hold_angle := 0.0     # угол заноса, который держится газом без руля
 var hand_time := 0.0
 var yaw_rate := 0.0
 var drifting := false
@@ -282,11 +283,13 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 			return
 		spinning = false
 		drifting = v > 5 and absf(beta) < 1.2     # вышли носом вперёд: занос продолжается
+		hold_angle = beta
 		rate = yaw_rate * 0.4
 		path_rate = 0.0
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
 		drifting = true
 		rate = steer * 1.2      # толчок при входе
+		hold_angle = steer * max_angle() * 0.6
 		path_rate = 0.0
 	if drifting and (speed < 5 or absf(beta) > 1.3 or (absf(steer) < 0.2 and absf(beta) < 0.07)):
 		drifting = false
@@ -296,6 +299,10 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		throttle = move_toward(throttle, gas, dt * 3.0)
 		var hold: float = 1.0 if hand else lerpf(0.5, 1.0, throttle)
 		var want := steer * max_angle() * hold
+		if absf(st_in) < 0.15:     # руль отпущен: на газу угол остаётся, без газа нос возвращается
+			want = hold_angle if throttle > 0.3 else 0.0
+		else:
+			hold_angle = clampf(beta, -max_angle(), max_angle())
 		# пружина с демпфером даёт вес машине: перекладка идёт с раскачкой, без рывка
 		var quick: float = 1.0 + 0.18 * tune.drift
 		rate += ((want - beta) * 30.0 * quick - rate * 9.0 * sqrt(quick)) * dt
@@ -371,8 +378,11 @@ func collide(boxes: Array[Rect2]) -> float:
 func animate(dt: float, gas: float, brake: float) -> void:
 	position = Vector3(pos.x, 0, pos.y)
 	rotation.y = -a
+	var roll_speed := v
+	if (spinning or drifting) and gas > 0.1:     # в заносе колёса буксуют от газа
+		roll_speed = maxf(v, 8.0 + 16.0 * gas)
 	for w in wheels:
-		w.rotate_z(-v * dt / 0.37)
+		w.rotate_z(-roll_speed * dt / 0.37)
 	var wheel_angle := -beta * 0.7 + steer * 0.15 if drifting else steer * 0.45
 	for p in front:
 		p.rotation.y = -clampf(wheel_angle, -0.6, 0.6)

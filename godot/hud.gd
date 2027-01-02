@@ -18,7 +18,8 @@ var gas_level := 0.0
 var stick_finger := -1
 var stick := Vector2.ZERO   # x вправо, y вперёд
 var look_finger := -1
-var look := 0.0             # свайп камеры пешком
+var look := 0.0             # свайп камеры
+var look_y := 0.0
 var shown := 0          # машина на витрине
 var owned := [0]
 var current := 0
@@ -99,6 +100,11 @@ func analog(e: InputEvent) -> bool:
 			if p.x > size.x / 2 and which(p) == "" and not on_button:
 				look_finger = e.index
 				return true
+		elif not gas_pad().grow(30).has_point(p) and which(p) == "" and not (slider and pad().grow(40).has_point(p)):
+			# свободное место экрана: осмотреться, как правым стиком
+			if p.distance_to(mute_at()) >= 48 and p.distance_to(garage_at()) >= 48 and not (can_door and p.distance_to(door_at()) < 52):
+				look_finger = e.index
+				return true
 		elif gas_pad().grow(30).has_point(p) and not (can_door and p.distance_to(door_at()) < 52):
 			gas_finger = e.index
 			gas_level = gas_value(p.y)
@@ -112,6 +118,7 @@ func analog(e: InputEvent) -> bool:
 			return true
 		if e.index == look_finger:
 			look += e.relative.x
+			look_y += e.relative.y
 			return true
 	return false
 
