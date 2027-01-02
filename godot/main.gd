@@ -396,7 +396,9 @@ func follow(dt: float) -> void:
 		cam.look_at(at + behind * 1.5 + Vector3(0, 1.4, 0))
 		return
 	var target: float = car.a
-	if car.drifting:
+	if car.spinning:     # камера не крутится вместе с машиной
+		target = car.course if Vector2(car.v, car.vl).length() > 4.0 else yaw
+	elif car.drifting:
 		target = car.course + angle_difference(car.course, car.a) * 0.22
 	yaw = lerp_angle(yaw, target, 1.0 - exp(-dt * 4.2))
 	var back := Vector3(cos(yaw), 0, sin(yaw))

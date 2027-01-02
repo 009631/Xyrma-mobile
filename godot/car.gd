@@ -13,6 +13,9 @@ var a := 0.0             # направление носа
 var v := 0.0             # вперёд
 var vl := 0.0            # вбок
 var steer := 0.0
+var spinning := false
+var hand_time := 0.0
+var yaw_rate := 0.0
 var drifting := false
 var rate := 0.0
 var path_rate := 0.0
@@ -246,10 +249,41 @@ func mark() -> void:
 		elif not on:
 			skid_from[k] = p
 
+# разворот: нос вращается свободно, а машину несёт туда, куда ехала
+func spin(dt: float, st_in: float, gas: float) -> void:
+	var f := Vector2.from_angle(a)
+	var world := f * v + f.orthogonal() * -vl
+	yaw_rate = move_toward(yaw_rate, signf(st_in) * (3.6 + 0.6 * gas), dt * 12.0)
+	a += yaw_rate * dt
+	world = world.move_toward(Vector2.ZERO, (9.0 - 5.0 * gas) * dt)
+	f = Vector2.from_angle(a)
+	if gas > 0.4 and world.length() < 6.0:     # медленно и с газом: «пятаки»
+		world = world.lerp(f * 5.0 * gas, minf(1.0, dt * 2.5))
+	pos += world * dt
+	v = world.dot(f)
+	vl = -world.dot(f.orthogonal())
+	var moving := world.length() > 0.5
+	beta = -atan2(vl, v) if moving else 0.0
+	course = world.angle() if moving else a
+	drifting = moving
+
 func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> void:
 	steer = move_toward(steer, st_in, dt * (10.0 if st_in * steer < 0 else (4.5 if st_in != 0 else 7.0)))
 	var speed := Vector2(v, vl).length()
 	beta = -atan2(vl, v) if speed > 0.5 and v > -0.5 else 0.0
+	# ручник с рулём до упора: короткое касание даёт занос, удержание крутит машину
+	hand_time = hand_time + dt if hand and absf(st_in) > 0.8 else 0.0
+	if not spinning and hand_time > 0.3 and (speed > 6 or gas > 0.4):
+		spinning = true
+		yaw_rate = signf(st_in) * 2.0
+	if spinning:
+		if hand and absf(st_in) > 0.3:
+			spin(dt, st_in, gas)
+			return
+		spinning = false
+		drifting = v > 5 and absf(beta) < 1.2     # вышли носом вперёд: занос продолжается
+		rate = yaw_rate * 0.4
+		path_rate = 0.0
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
 		drifting = true
 		rate = steer * 1.2      # толчок при входе
@@ -330,6 +364,7 @@ func collide(boxes: Array[Rect2]) -> float:
 					vl = -vel.dot(f.orthogonal()) * 0.6
 					if hit > 5:
 						drifting = false
+						spinning = false
 				c = pos + f * off
 	return hit
 
