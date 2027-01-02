@@ -6,6 +6,7 @@ var engine: AudioStreamPlayer
 var tyres: AudioStreamPlayer
 var thud: AudioStreamPlayer
 var rev := 0.0
+var siren: AudioStreamPlayer
 
 func wav(data: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
 	var peak := 0.001
@@ -65,8 +66,24 @@ func _ready() -> void:
 		low = lerpf(low, rng.randf_range(-1, 1), 0.12)
 		h[i] = (low * 2.0 + sin(TAU * 62 * t)) * exp(-t * 16)
 	thud = player(wav(h, false))
+	# сирена: мягкий плавный вой, без резких переключений
+	var s := PackedFloat32Array()
+	s.resize(int(RATE * 1.6))
+	var phase := 0.0
+	for i in s.size():
+		phase += TAU * (750.0 + 170.0 * sin(TAU * i / s.size())) / RATE
+		s[i] = sin(phase) + 0.15 * sin(phase * 2.0)
+	siren = player(wav(s, true))
 	engine.play()
 	tyres.play()
+
+func siren_level(level: float) -> void:
+	if level <= 0.0:
+		siren.stop()
+		return
+	if not siren.playing:
+		siren.play()
+	siren.volume_db = linear_to_db(0.045 * level)
 
 func update(dt: float, v: float, gas: float, slide: float, hit: float) -> void:
 	# обороты по передачам: растут и падают при переключении

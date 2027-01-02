@@ -1,10 +1,12 @@
 extends Node3D
+const Area := preload("res://area.gd")
 # Кусок города: сетка дорог, кварталы с домами, фонари и площадь для дрифта.
 
 const CELL := 70.0      # шаг квартала
 const ROAD := 16.0      # ширина дороги
 const N := 6            # кварталов по стороне
 var boxes: Array[Rect2] = []   # стены для столкновений
+var tall: Array[Rect2] = []    # из них дома: в них не заходит камера
 var half := N * CELL / 2.0
 var trees: Array[Dictionary] = []
 var trunk_mesh: MultiMesh
@@ -214,7 +216,7 @@ func _ready() -> void:
 	asphalt.set_shader_parameter("grain", noise(0.09))
 	asphalt.set_shader_parameter("grain_n", noise(0.09, true))
 	asphalt.set_shader_parameter("wet", noise(0.012))
-	box(Vector3(half * 2 + 200, 1, half * 2 + 200), Vector3(0, -0.5, 0), asphalt)
+	box(Vector3(920, 1, 720), Vector3(120, -0.5, 0), asphalt)
 	var walls: Array[StandardMaterial3D] = []
 	for c in [Color("8c6f5a"), Color("4f6275"), Color("7d3c34"), Color("99948a"), Color("333b47")]:
 		var m := mat(Color.WHITE, 0.6)
@@ -294,9 +296,23 @@ func _ready() -> void:
 	# забор по краю
 	var edge := half + ROAD / 2 + 2
 	var fence := mat(Color(0.7, 0.3, 0.2))
+	var east := 460.0
 	for s in [-1, 1]:
-		box(Vector3(edge * 2, 1.2, 1), Vector3(0, 0.6, s * edge), fence)
-		box(Vector3(1, 1.2, edge * 2), Vector3(s * edge, 0.6, 0), fence)
-		boxes.append(Rect2(-edge, s * edge - 0.5, edge * 2, 1))
-		boxes.append(Rect2(s * edge - 0.5, -edge, 1, edge * 2))
+		box(Vector3(edge + east, 1.2, 1), Vector3((east - edge) / 2, 0.6, s * edge), fence)
+	for x in [-edge, east]:
+		box(Vector3(1, 1.2, edge * 2), Vector3(x, 0.6, 0), fence)
 	decorate(rng)
+	# дома за холмом: добавляются после украшений старого города
+	for at in [Vector2(358, -185), Vector2(420, -185), Vector2(358, 185), Vector2(420, 185)]:
+		var h := rng.randf_range(16, 34)
+		box(Vector3(34, h, 30), Vector3(at.x, h / 2, at.y), walls[rng.randi() % walls.size()])
+		box(Vector3(34.6, 0.6, 30.6), Vector3(at.x, h + 0.3, at.y), walk)
+		boxes.append(Rect2(at.x - 17, at.y - 15, 34, 30))
+	tall = boxes.duplicate()
+	for s in [-1, 1]:
+		boxes.append(Rect2(-edge, s * edge - 0.5, edge + east, 1))
+	for x in [-edge, east]:
+		boxes.append(Rect2(x - 0.5, -edge, 1, edge * 2))
+	Area.build(self, asphalt)
+	boxes.append_array(Area.walls())
+	boxes.append_array(Area.rails())

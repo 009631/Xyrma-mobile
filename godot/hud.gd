@@ -41,6 +41,10 @@ var map_car := Vector2.ZERO
 var map_goal := Vector2.ZERO
 var goal_color := Color(1, 0.8, 0.15)
 var map_cars: Array = []
+var map_police: Array = []
+var wanted := 0
+var escape := -1.0
+var busted := 0.0
 
 func buttons() -> Dictionary:
 	var s := size
@@ -139,22 +143,57 @@ func which(p: Vector2) -> String:
 func door_at() -> Vector2:
 	return Vector2(size.x - 70, 200)
 
-# вся карта города, север вверху
+# звёзды розыска, мигающая рамка, отсчёт отрыва и ареста
+func draw_wanted() -> void:
+	var red := fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
+	draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.1, 0.1, 0.55) if red else Color(0.15, 0.3, 1, 0.55), false, 10)
+	for i in 3:
+		var c := Vector2(size.x / 2 + (i - 1) * 40.0, 108)
+		var pts := PackedVector2Array()
+		for k in 10:
+			pts.append(c + Vector2.from_angle(-PI / 2 + k * PI / 5) * (16.0 if k % 2 == 0 else 7.0))
+		draw_colored_polygon(pts, Color(1, 0.85, 0.2) if i < wanted else Color(0, 0, 0, 0.45))
+	if busted > 0.05:
+		text("АРЕСТ! Уезжай", Vector2(size.x / 2, 250), 34, Color(1, 0.35, 0.3))
+		draw_rect(Rect2(size.x / 2 - 120, 262, 240, 14), Color(0, 0, 0, 0.5))
+		draw_rect(Rect2(size.x / 2 - 120, 262, 240 * clampf(busted, 0, 1), 14), Color(1, 0.25, 0.2))
+	elif escape >= 0:
+		text("Отрываешься: %d с" % ceili(escape), Vector2(size.x / 2, 250), 30, Color(0.4, 1, 0.5))
+
+# вся карта: старый город, река с мостами и серпантин; север вверху
 func draw_map() -> void:
-	var at := Rect2(24, 66, 176, 176)
-	var k := at.size.x / 440.0
-	var to_map := func(p: Vector2) -> Vector2: return at.get_center() + p * k
+	var at := Rect2(20, 62, 252, 164)
+	var k := at.size.x / 690.0
+	var to_map := func(p: Vector2) -> Vector2: return at.get_center() + (p - Vector2(120, 0)) * k
+	var area := func(r: Rect2, c: Color) -> void: draw_rect(Rect2(to_map.call(r.position), r.size * k), c)
 	draw_rect(at, Color(0.04, 0.05, 0.08, 0.6))
+	area.call(Rect2(250, -220, 60, 440), Color(0.15, 0.45, 0.7, 0.7))
+	area.call(Rect2(338, -140, 120, 280), Color(0.35, 0.5, 0.3, 0.6))
+	var road := Color(1, 1, 1, 0.3)
 	for i in 7:
 		var c := -210.0 + i * 70.0
-		draw_line(to_map.call(Vector2(-210, c)), to_map.call(Vector2(210, c)), Color(1, 1, 1, 0.3), 3)
-		draw_line(to_map.call(Vector2(c, -210)), to_map.call(Vector2(c, 210)), Color(1, 1, 1, 0.3), 3)
-	draw_rect(Rect2(to_map.call(Vector2(-66, -66)), Vector2(132, 132) * k), Color(1, 1, 1, 0.16))
+		draw_line(to_map.call(Vector2(-210, c)), to_map.call(Vector2(236, c)), road, 2)
+		draw_line(to_map.call(Vector2(c, -210)), to_map.call(Vector2(c, 210)), road, 2)
+	for x in [236.0, 326.0]:
+		draw_line(to_map.call(Vector2(x, -210)), to_map.call(Vector2(x, 210)), road, 2)
+	for z in [-70.0, 70.0]:
+		draw_line(to_map.call(Vector2(236, z)), to_map.call(Vector2(326, z)), Color(1, 0.6, 0.4, 0.8), 3)
+	var snake := PackedVector2Array([to_map.call(Vector2(326, 125))])
+	for i in 5:
+		var x := 350.0 + 24.0 * i
+		var first := 123.0 if i % 2 == 0 else -123.0
+		snake.append(to_map.call(Vector2(x, first)))
+		snake.append(to_map.call(Vector2(x, -first)))
+	draw_polyline(snake, Color(1, 0.9, 0.5, 0.6), 2)
+	area.call(Rect2(-66, -66, 132, 132), Color(1, 1, 1, 0.16))
 	for p in map_cars:
-		draw_circle(to_map.call(p), 2.5, Color(0.6, 0.75, 1.0))
+		draw_circle(to_map.call(p), 2.0, Color(0.6, 0.75, 1.0))
+	var blink := fmod(Time.get_ticks_msec() / 250.0, 2.0) < 1.0
+	for p in map_police:
+		draw_circle(to_map.call(p), 4.5, Color(1, 0.2, 0.2) if blink else Color(0.3, 0.45, 1))
 	if foot:
 		draw_circle(to_map.call(map_car), 5, Color(0.3, 0.6, 1.0))
-	draw_circle(to_map.call(map_goal), 7, goal_color)
+	draw_circle(to_map.call(map_goal), 6, goal_color)
 	var t := Transform2D(map_dir + PI / 2, to_map.call(map_me))
 	draw_colored_polygon(PackedVector2Array([t * Vector2(0, -10), t * Vector2(7, 7), t * Vector2(-7, 7)]), Color(1, 0.35, 0.3))
 
@@ -239,7 +278,7 @@ func _input(e: InputEvent) -> void:
 			tap_garage(e.position)
 	elif e is InputEventScreenDrag and garage:
 		pass
-	elif e is InputEventScreenTouch and e.pressed and e.position.distance_to(garage_at()) < 48:
+	elif e is InputEventScreenTouch and e.pressed and e.position.distance_to(garage_at()) < 48 and wanted == 0:
 		garage = true
 		shown = current
 		release()
@@ -310,9 +349,12 @@ func _draw() -> void:
 	if can_door:
 		draw_circle(door_at(), 46, Color(0.95, 0.6, 0.1, 0.75))
 		text("сесть" if foot else "выйти", door_at() + Vector2(0, 8), 22)
-	draw_circle(garage_at(), 40, Color(0, 0, 0, 0.32))
-	draw_arc(garage_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
-	text("гараж", garage_at() + Vector2(0, 7), 20)
+	if wanted == 0:
+		draw_circle(garage_at(), 40, Color(0, 0, 0, 0.32))
+		draw_arc(garage_at(), 40, 0, TAU, 40, Color(1, 1, 1, 0.55), 3, true)
+		text("гараж", garage_at() + Vector2(0, 7), 20)
+	else:
+		draw_wanted()
 	var labels := {"left": "◀", "right": "▶", "brake": "ТОРМОЗ", "hand": "РУЧНИК", "jump": "ПРЫЖОК"}
 	if foot:
 		draw_circle(stick_at(), 110, Color(0, 0, 0, 0.26))

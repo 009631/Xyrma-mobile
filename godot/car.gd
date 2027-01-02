@@ -1,6 +1,7 @@
 extends Node3D
 const Body := preload("res://body.gd")
 const Shapes := preload("res://shapes.gd")
+const Area := preload("res://area.gd")
 # Машина игрока: своя модель и физика. Дрифт перенесён из браузерной версии:
 # угол заноса следует за рулём и не превышает DRIFT_MAX, поэтому машину не раскручивает.
 
@@ -43,6 +44,7 @@ func top_speed() -> float:
 func max_angle() -> float:
 	return minf(float(spec.angle) + 0.12 * tune.drift, 1.22)
 var pitch := 0.0
+var slope := 0.0
 var puffs: MultiMesh
 var puff_at: Array[Vector3] = []
 var puff_age: PackedFloat32Array
@@ -323,11 +325,11 @@ func mark() -> void:
 	var on := burn > 0 or (drifting and absf(beta) > 0.22)
 	for k in 2:
 		var p: Vector3 = transform * Vector3(-1.38, 0.0, -0.88 if k == 0 else 0.88)
-		p.y = 0.012 + k * 0.001
+		p.y = Area.height(Vector2(p.x, p.z)) + 0.07 + k * 0.001
 		var d: Vector3 = p - skid_from[k]
 		if on and d.length() > 0.5:
 			if d.length() < 3.0:
-				var basis := Basis(Vector3.UP, atan2(-d.z, d.x)) * Basis().scaled(Vector3(d.length() + 0.05, 1, 1))
+				var basis := Basis(Vector3.UP, atan2(-d.z, d.x)) * Basis(Vector3.BACK, atan2(d.y, Vector2(d.x, d.z).length())) * Basis().scaled(Vector3(d.length() + 0.05, 1, 1))
 				skid.set_instance_transform(skid_i, Transform3D(basis, skid_from[k] + d / 2))
 				skid_i = (skid_i + 1) % 900
 			skid_from[k] = p
@@ -500,8 +502,11 @@ func collide(boxes: Array[Rect2]) -> float:
 	return hit
 
 func animate(dt: float, gas: float, brake: float) -> void:
-	position = Vector3(pos.x, 0, pos.y)
-	rotation.y = -a
+	# на мосту и серпантине машина встаёт по уклону дороги
+	var ahead := Vector2.from_angle(a) * 1.4
+	slope = (Area.height(pos + ahead) - Area.height(pos - ahead)) / 2.8
+	position = Vector3(pos.x, Area.height(pos), pos.y)
+	rotation = Vector3(0, -a, atan(slope))
 	var roll_speed := v
 	if (spinning or drifting or burn > 0) and gas > 0.1:     # в заносе колёса буксуют от газа
 		roll_speed = maxf(v, 8.0 + 16.0 * gas)

@@ -8,6 +8,8 @@ const Shapes := preload("res://shapes.gd")
 const Traffic := preload("res://traffic.gd")
 const Mission := preload("res://mission.gd")
 const People := preload("res://people.gd")
+const Police := preload("res://police.gd")
+const Area := preload("res://area.gd")
 
 var city
 var car
@@ -16,6 +18,8 @@ var sound
 var traffic
 var mission
 var people
+var police
+var cop_hit := 0.0
 var me: Node3D          # игрок пешком
 var on_foot := false
 var parked := Vector2.INF     # где стояла машина до гаража
@@ -105,6 +109,8 @@ func _ready() -> void:
 	add_child(mission)
 	people = People.new()
 	add_child(people)
+	police = Police.new()
+	add_child(police)
 	me = people.figure(Color(0.95, 0.5, 0.1), Color(0.25, 0.34, 0.55))
 	me.visible = false
 	add_child(me)
@@ -142,6 +148,7 @@ func _ready() -> void:
 				hud.tune[key] = int(d.tune[key])
 	car.tune = hud.tune
 	car.build(hud.current, Shapes.COLORS[hud.paint])
+	police.walls = city.boxes
 	hud.changed.connect(on_garage)
 	hud.door.connect(on_door)
 	for arg in OS.get_cmdline_user_args():
@@ -159,6 +166,8 @@ func on_garage() -> void:
 			car.position = Vector3.ZERO
 		car.puffs.visible_instance_count = 0
 		sound.update(1.0, 0, 0, 0, 0)
+		sound.siren_level(0.0)
+		car.rotation = Vector3(0, -car.a, 0)
 	else:
 		car.build(hud.current, Shapes.COLORS[hud.paint])
 		car.puffs.visible_instance_count = -1
@@ -242,9 +251,13 @@ func _physics_process(dt: float) -> void:
 		brake = 0.0
 		hand = true      # пустая машина стоит
 	car.drive(dt, st, gas, brake, hand)
+	car.v -= car.slope * 5.0 * dt * float(not on_foot)     # в горку тяжелее
 	var hit: float = car.collide(city.boxes)
 	traffic.step(dt, car.pos)
-	hit = maxf(hit, traffic.bump(car))
+	var crash: float = traffic.bump(car)
+	hit = maxf(hit, crash)
+	if crash > 6.0 and not on_foot and police.offense(0.6):
+		wanted_start()
 	if city.knock(dt, car.pos, car.a, Vector2(car.v, car.vl).length()):
 		car.v *= 0.9
 		hit = maxf(hit, 4.0)
@@ -266,6 +279,9 @@ func _physics_process(dt: float) -> void:
 	if people.step(dt, car.pos, speed_now, car.a if car.v >= 0 else car.a + PI, foot if on_foot else Vector2.INF):
 		car.v *= 0.93
 		sound.update(dt, car.v, gas, 0.0, 6.0)
+		if police.offense(1.0):
+			wanted_start()
+	chase(dt, speed_now)
 	hud.foot = on_foot
 	hud.can_door = me.position.distance_to(car.position) < 4.0 if on_foot else absf(car.v) < 3.0
 	hud.map_me = foot if on_foot else car.pos
@@ -278,8 +294,46 @@ func _physics_process(dt: float) -> void:
 		to = mission.target - foot
 		hud.arrow = angle_difference(yaw, to.angle())
 	follow(dt)
-	sound.update(dt, car.v, gas, absf(car.beta) if car.drifting else 0.0, hit)
+	sound.update(dt, car.v, gas, absf(car.beta) if car.drifting else 0.0, maxf(hit, cop_hit))
 	score(dt, hit)
+
+func wanted_start() -> void:
+	mission.say("Полиция! Оторвись и спрячься")
+
+# погоня: шаг полиции, награда за отрыв, штраф за арест, сирена и экран
+func chase(dt: float, car_speed: float) -> void:
+	var who: Vector2 = foot if on_foot else car.pos
+	var speed: float = 0.0 if on_foot else car_speed
+	var r: Dictionary = police.step(dt, car, who, speed, on_foot, traffic.cars)
+	cop_hit = r.hit
+	var level: int = police.stars
+	if r.event == "star":
+		if r.stars == 1:
+			wanted_start()
+		else:
+			mission.say("Розыск усилен: %d звезды" % r.stars)
+	elif r.event == "escape":
+		var prize: int = 500 * r.stars
+		hud.bank += prize
+		mission.say("Оторвался! +%d" % prize)
+		save_garage()
+	elif r.event == "arrest":
+		var fine := mini(hud.bank, 500 * r.stars)
+		hud.bank -= fine
+		hud.combo = 0.0
+		mission.say("Арестован! Штраф %d" % fine)
+		car.v = 0.0
+		car.vl = 0.0
+		car.drifting = false
+		save_garage()
+	var close := 200.0
+	for c in police.cars:
+		close = minf(close, c.pos.distance_to(who))
+	sound.siren_level(clampf(1.0 - close / 110.0, 0.12, 1.0) if level > 0 else 0.0)
+	hud.wanted = level
+	hud.escape = police.ESCAPE - police.lost if level > 0 and police.lost > 0.6 else -1.0
+	hud.busted = police.busted
+	hud.map_police = police.cars.map(func(c): return c.pos)
 
 func score(dt: float, hit: float) -> void:
 	if not car.drifting:
@@ -326,7 +380,7 @@ func on_door() -> void:
 		orbit = 0.0
 		tilt = 0.0
 	me.visible = on_foot
-	me.position = Vector3(foot.x, 0, foot.y)
+	me.position = Vector3(foot.x, Area.height(foot), foot.y)
 
 func walk(dt: float, move: Vector2, jump: bool) -> void:
 	# идём туда, куда отклонён джойстик, относительно камеры
@@ -356,6 +410,11 @@ func walk(dt: float, move: Vector2, jump: bool) -> void:
 		var d := foot - near
 		if d.length() < 1.35:
 			foot = near + (d.normalized() if d.length() > 0.01 else f.orthogonal()) * 1.35
+		for c in police.cars:
+			var pf := Vector2.from_angle(c.a)
+			var n3: Vector2 = c.pos + pf * clampf((foot - c.pos).dot(pf), -1.6, 1.6)
+			if foot.distance_to(n3) < 1.35:
+				foot = n3 + (foot - n3).normalized() * 1.35
 		for c in traffic.cars:
 			var cp: Vector2 = c.pos + c.off
 			var cf := Vector2.from_angle(c.a + c.turn)
@@ -363,7 +422,7 @@ func walk(dt: float, move: Vector2, jump: bool) -> void:
 			if foot.distance_to(n2) < 1.35:
 				foot = n2 + (foot - n2).normalized() * 1.35
 	stride += dt * speed * 3.0
-	me.position = Vector3(foot.x, height, foot.y)
+	me.position = Vector3(foot.x, Area.height(foot) + height, foot.y)
 	me.rotation.y = -face
 	people.pose(me, stride, 1.0 if height > 0 else (0.7 if speed != 0 else 0.0))
 
@@ -380,7 +439,7 @@ func view_blocked(p: Vector2, who: Vector2) -> bool:
 func follow(dt: float) -> void:
 	if on_foot:
 		var behind := Vector3(cos(yaw), 0, sin(yaw))
-		var at := Vector3(me.position.x, me.position.y * 0.4, me.position.z)
+		var at := Vector3(me.position.x, Area.height(foot) + height * 0.4, me.position.z)
 		var head := at + Vector3(0, 1.6, 0)
 		var full := at - behind * 4.6 + Vector3(0, 2.6, 0)
 		# идём от головы к камере и останавливаемся перед стеной или кроной
@@ -388,7 +447,7 @@ func follow(dt: float) -> void:
 		# проверяем только то, что рядом, иначе кадры проседают
 		var here := Vector2(at.x, at.z)
 		var reach := Rect2(here - Vector2(6, 6), Vector2(12, 12))
-		near_walls = city.boxes.filter(func(r): return r.intersects(reach))
+		near_walls = city.tall.filter(func(r): return r.intersects(reach))
 		near_trees = city.trees.filter(func(t): return here.distance_squared_to(t.at) < 64.0)
 		for i in range(1, 25):
 			var p := head.lerp(full, i / 24.0)
@@ -428,13 +487,13 @@ func follow(dt: float) -> void:
 	for i in range(1, 11):
 		var p := at.lerp(eye, i / 10.0)
 		var blocked := false
-		for r in city.boxes:
+		for r in city.tall:
 			if r.grow(1.1).has_point(Vector2(p.x, p.z)) and r.size.x > 2 and r.size.y > 2:
 				blocked = true
 		if blocked:
 			eye = at.lerp(eye, (i - 1) / 10.0) + Vector3(0, 1.5, 0)
 			break
-	for r in city.boxes:
+	for r in city.tall:
 		var g: Rect2 = r.grow(1.3)
 		var p := Vector2(eye.x, eye.z)
 		if r.size.x > 2 and r.size.y > 2 and g.has_point(p):
@@ -442,6 +501,7 @@ func follow(dt: float) -> void:
 			push.sort_custom(func(m, n): return m.distance_squared_to(p) < n.distance_squared_to(p))
 			eye.x = push[0].x
 			eye.z = push[0].y
+	eye.y = maxf(eye.y, Area.height(Vector2(eye.x, eye.z)) + 1.6)     # не под дорогу
 	cam.fov = lerpf(cam.fov, 66.0 + clampf(absf(car.v) / 45.0, 0, 1) * 12.0, minf(1.0, dt * 3.0))
 	cam.position = eye
 	cam.look_at(at + back * 2.2 + Vector3(0, 1.15, 0))
