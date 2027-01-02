@@ -14,6 +14,7 @@ var v := 0.0             # вперёд
 var vl := 0.0            # вбок
 var steer := 0.0
 var spinning := false
+var grace := 0.0          # после скольжения боком не считать это перекрутом
 var spin_out := 0.0       # перекрутил: машину разворачивает
 var lock := 0.0           # сколько руль держат до упора
 var hold_angle := 0.0
@@ -260,8 +261,15 @@ func mark() -> void:
 func spin(dt: float, st_in: float, gas: float) -> void:
 	var f := Vector2.from_angle(a)
 	var world := f * v + f.orthogonal() * -vl
-	yaw_rate = move_toward(yaw_rate, signf(st_in) * (3.6 + 0.6 * gas), dt * 12.0)
-	a += yaw_rate * dt
+	if spin_out <= 0 and (world.length() > 6.0 or gas <= 0.4):
+		# ручник держат: машина встаёт боком и так скользит
+		var side := signf(st_in) if absf(st_in) > 0.3 else signf(angle_difference(world.angle(), a))
+		var next := rotate_toward(a, world.angle() + side * PI / 2, 3.6 * dt) if world.length() > 0.5 else a
+		yaw_rate = angle_difference(a, next) / dt
+		a = next
+	else:
+		yaw_rate = move_toward(yaw_rate, signf(st_in) * (3.6 + 0.6 * gas), dt * 12.0)
+		a += yaw_rate * dt
 	world = world.move_toward(Vector2.ZERO, (9.0 - 5.0 * gas) * dt)
 	f = Vector2.from_angle(a)
 	if gas > 0.4 and world.length() < 6.0:     # медленно и с газом: «пятаки»
@@ -301,11 +309,13 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 			drifting = false
 		return
 	if spinning:
-		if hand and absf(st_in) > 0.3:
+		if hand and speed > 1.0:
 			spin(dt, st_in, gas)
 			return
 		spinning = false
-		drifting = v > 5 and absf(beta) < 1.2     # вышли носом вперёд: занос продолжается
+		drifting = v > -1.0 and speed > 5 and absf(beta) < 1.8     # занос продолжается
+		grace = 1.0
+		hold_angle = clampf(beta, -max_angle(), max_angle())
 		rate = yaw_rate * 0.4
 		path_rate = 0.0
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
@@ -316,7 +326,8 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		path_rate = 0.0
 	if drifting and burn == 0 and (speed < 4 or (absf(steer) < 0.2 and absf(beta) < 0.1 and absf(rate) < 0.5)):
 		drifting = false
-	if drifting and absf(beta) > 1.25 + 0.08 * tune.drift and speed > 5:
+	grace = maxf(0.0, grace - dt)
+	if grace == 0 and drifting and absf(beta) > 1.25 + 0.08 * tune.drift and speed > 5:
 		drifting = false
 		spinning = true
 		spin_out = 0.7
