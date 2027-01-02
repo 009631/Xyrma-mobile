@@ -87,7 +87,7 @@ func _ready() -> void:
 	sun.light_color = Color(1.0, 0.86, 0.68)
 	sun.light_energy = 1.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 45
+	sun.directional_shadow_max_distance = 32
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.shadow_blur = 1.6
 	add_child(sun)

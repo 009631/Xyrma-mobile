@@ -1,7 +1,7 @@
 shader_type spatial;
 // Асфальт: зерно и трещины на карте нормалей, лужи блестят и отражают небо.
-uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
-uniform sampler2D grain_n : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+uniform sampler2D grain_n : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D wet : repeat_enable, filter_linear_mipmap;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }

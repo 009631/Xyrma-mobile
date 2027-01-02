@@ -15,6 +15,8 @@ var vl := 0.0            # вбок
 var steer := 0.0
 var spinning := false
 var spin_out := 0.0       # перекрутил: машину разворачивает
+var lock := 0.0           # сколько руль держат до упора
+var hold_angle := 0.0
 var burn := 0.0           # колёса буксуют на старте
 var hand_time := 0.0
 var yaw_rate := 0.0
@@ -222,18 +224,21 @@ func smoke_node() -> MultiMeshInstance3D:
 func smoke_step(dt: float) -> void:
 	puff_wait -= dt
 	if (burn > 0 or (drifting and absf(beta) > 0.22)) and puff_wait <= 0:
-		puff_wait = 0.045
+		puff_wait = 0.075
 		for z in [-0.83, 0.83]:
 			puff_at[puff_i] = transform * Vector3(-1.7, 0.6, z) + Vector3(randf() - 0.5, 0, randf() - 0.5) * 0.4
 			puff_age[puff_i] = 0.0
 			puff_i = (puff_i + 1) % 64
 	for i in 64:
-		if puff_age[i] > 1.2:
+		if puff_age[i] > 0.8:
 			continue
 		puff_age[i] += dt
-		var t := clampf(puff_age[i] / 1.1, 0, 1)
+		var t := clampf(puff_age[i] / 0.75, 0, 1)
+		if puff_age[i] > 0.8:
+			puffs.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), Vector3.ZERO))
+			continue
 		puff_at[i].y += dt * 0.9
-		puffs.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * lerpf(0.5, 1.8, t)), puff_at[i]))
+		puffs.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * lerpf(0.4, 1.15, t)), puff_at[i]))
 		puffs.set_instance_color(i, Color(0.82, 0.8, 0.82, 0.24 * (1.0 - t)))
 
 func mark() -> void:
@@ -286,6 +291,7 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		drifting = true
 		throttle = gas
 		rate = steer * 1.4
+		hold_angle = steer * max_angle() * 0.6
 		path_rate = 0.0
 	if spin_out > 0:
 		spin_out -= dt
@@ -305,13 +311,16 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
 		drifting = true
 		rate = steer * 1.2      # толчок при входе
+		hold_angle = steer * max_angle() * 0.6
+		lock = 0.0
 		path_rate = 0.0
 	if drifting and burn == 0 and (speed < 4 or (absf(steer) < 0.2 and absf(beta) < 0.1 and absf(rate) < 0.5)):
 		drifting = false
 	if drifting and absf(beta) > 1.25 + 0.08 * tune.drift and speed > 5:
 		drifting = false
 		spinning = true
-		spin_out = 0.9
+		spin_out = 0.7
+		lock = 0.0
 		yaw_rate = signf(beta) * 3.0
 		spin(dt, signf(beta), gas * 0.5)
 		return
@@ -319,13 +328,19 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	if drifting:
 		# угол держится газом: отпустил - нос плавно возвращается
 		throttle = move_toward(throttle, gas, dt * 3.0)
-		# руль крутит машину, а газ тянет корму дальше наружу: угол надо ловить.
-		# на полном газу занос сам растёт, без газа нос возвращается
-		var ease: float = 1.0 + 0.1 * tune.drift      # дрифт-комплект прощает больше
-		var push: float = 6.6 if hand else 5.6
-		var slide: float = (1.1 / ease) * throttle - 3.6 * (1.0 - throttle) + (1.0 if hand else 0.0)
-		rate += (steer * push + beta * slide - rate * 3.3 * ease) * dt
-		rate = clampf(rate, -3.0, 3.0)
+		# руль задаёт угол, пружина даёт машине вес. Отпустил руль на газу — угол остаётся.
+		# руль до упора дольше секунды на полном газу — перекрутил, развернёт
+		var want := steer * max_angle() * lerpf(0.55, 1.0, throttle) * (1.1 if hand else 1.0)
+		if absf(st_in) < 0.15:
+			want = hold_angle if throttle > 0.3 else 0.0
+		else:
+			hold_angle = clampf(beta, -max_angle(), max_angle())
+		lock = lock + dt if absf(st_in) > 0.92 and throttle > 0.7 and st_in * beta > 0 else maxf(0.0, lock - dt * 4.0)
+		var over: float = lock - 1.1 - 0.2 * tune.drift
+		if over > 0:
+			want = signf(st_in) * (max_angle() + over * 2.5)
+		rate += ((want - beta) * 19.0 - rate * 7.0) * dt
+		rate = clampf(rate, -3.4, 3.4)
 		var b := beta + rate * dt
 		var bend := clampf(b / max_angle(), -1, 1)
 		var turn := bend * clampf(26.0 / maxf(speed, 10), 0.85, 1.6) * (1.0 + 0.5 * brake + (0.3 if hand else 0.0))
