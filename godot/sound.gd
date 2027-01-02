@@ -22,7 +22,7 @@ func wav(data: PackedFloat32Array, loop: bool) -> AudioStreamWAV:
 	s.data = bytes
 	if loop:
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		s.loop_end = data.size()
+		s.loop_end = data.size() - 1     # конец петли включается в проигрывание: size() читает за буфером и роняет игру
 	return s
 
 func player(s: AudioStream) -> AudioStreamPlayer:
