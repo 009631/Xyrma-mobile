@@ -14,7 +14,8 @@ var v := 0.0             # вперёд
 var vl := 0.0            # вбок
 var steer := 0.0
 var spinning := false
-var hold_angle := 0.0     # угол заноса, который держится газом без руля
+var spin_out := 0.0       # перекрутил: машину разворачивает
+var burn := 0.0           # колёса буксуют на старте
 var hand_time := 0.0
 var yaw_rate := 0.0
 var drifting := false
@@ -220,7 +221,7 @@ func smoke_node() -> MultiMeshInstance3D:
 
 func smoke_step(dt: float) -> void:
 	puff_wait -= dt
-	if drifting and absf(beta) > 0.22 and puff_wait <= 0:
+	if (burn > 0 or (drifting and absf(beta) > 0.22)) and puff_wait <= 0:
 		puff_wait = 0.045
 		for z in [-0.83, 0.83]:
 			puff_at[puff_i] = transform * Vector3(-1.7, 0.6, z) + Vector3(randf() - 0.5, 0, randf() - 0.5) * 0.4
@@ -236,7 +237,7 @@ func smoke_step(dt: float) -> void:
 		puffs.set_instance_color(i, Color(0.82, 0.8, 0.82, 0.24 * (1.0 - t)))
 
 func mark() -> void:
-	var on := drifting and absf(beta) > 0.22
+	var on := burn > 0 or (drifting and absf(beta) > 0.22)
 	for k in 2:
 		var p: Vector3 = transform * Vector3(-1.38, 0.0, -0.88 if k == 0 else 0.88)
 		p.y = 0.012 + k * 0.001
@@ -277,36 +278,54 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 	if not spinning and hand_time > 0.3 and (speed > 6 or gas > 0.4):
 		spinning = true
 		yaw_rate = signf(st_in) * 2.0
+	# старт с полным газом: колёса срываются в букс
+	if speed < 2.0 and gas > 0.85 and brake < 0.1 and not hand and not spinning:
+		burn = 1.4
+	burn = maxf(0.0, burn - dt) if gas > 0.6 else 0.0
+	if burn > 0 and not drifting and not spinning and speed > 3.0 and absf(steer) > 0.25:
+		drifting = true
+		throttle = gas
+		rate = steer * 1.4
+		path_rate = 0.0
+	if spin_out > 0:
+		spin_out -= dt
+		spin(dt, signf(yaw_rate), gas * 0.5)
+		if spin_out <= 0:
+			spinning = false
+			drifting = false
+		return
 	if spinning:
 		if hand and absf(st_in) > 0.3:
 			spin(dt, st_in, gas)
 			return
 		spinning = false
 		drifting = v > 5 and absf(beta) < 1.2     # вышли носом вперёд: занос продолжается
-		hold_angle = beta
 		rate = yaw_rate * 0.4
 		path_rate = 0.0
 	if not drifting and v > 9 and absf(steer) > 0.5 and (hand or (gas > 0.3 and speed > 14 and absf(steer) > 0.85)):
 		drifting = true
 		rate = steer * 1.2      # толчок при входе
-		hold_angle = steer * max_angle() * 0.6
 		path_rate = 0.0
-	if drifting and (speed < 5 or absf(beta) > 1.3 or (absf(steer) < 0.2 and absf(beta) < 0.07)):
+	if drifting and burn == 0 and (speed < 4 or (absf(steer) < 0.2 and absf(beta) < 0.1 and absf(rate) < 0.5)):
 		drifting = false
+	if drifting and absf(beta) > 1.25 + 0.08 * tune.drift and speed > 5:
+		drifting = false
+		spinning = true
+		spin_out = 0.9
+		yaw_rate = signf(beta) * 3.0
+		spin(dt, signf(beta), gas * 0.5)
+		return
 	var acc := 0.0
 	if drifting:
 		# угол держится газом: отпустил - нос плавно возвращается
 		throttle = move_toward(throttle, gas, dt * 3.0)
-		var hold: float = 1.0 if hand else lerpf(0.5, 1.0, throttle)
-		var want := steer * max_angle() * hold
-		if absf(st_in) < 0.15:     # руль отпущен: на газу угол остаётся, без газа нос возвращается
-			want = hold_angle if throttle > 0.3 else 0.0
-		else:
-			hold_angle = clampf(beta, -max_angle(), max_angle())
-		# пружина с демпфером даёт вес машине: перекладка идёт с раскачкой, без рывка
-		var quick: float = 1.0 + 0.18 * tune.drift
-		rate += ((want - beta) * 30.0 * quick - rate * 9.0 * sqrt(quick)) * dt
-		rate = clampf(rate, -4.2 * quick, 4.2 * quick)
+		# руль крутит машину, а газ тянет корму дальше наружу: угол надо ловить.
+		# на полном газу занос сам растёт, без газа нос возвращается
+		var ease: float = 1.0 + 0.1 * tune.drift      # дрифт-комплект прощает больше
+		var push: float = 6.6 if hand else 5.6
+		var slide: float = (1.1 / ease) * throttle - 3.6 * (1.0 - throttle) + (1.0 if hand else 0.0)
+		rate += (steer * push + beta * slide - rate * 3.3 * ease) * dt
+		rate = clampf(rate, -3.0, 3.0)
 		var b := beta + rate * dt
 		var bend := clampf(b / max_angle(), -1, 1)
 		var turn := bend * clampf(26.0 / maxf(speed, 10), 0.85, 1.6) * (1.0 + 0.5 * brake + (0.3 if hand else 0.0))
@@ -314,7 +333,7 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 		turn = path_rate
 		acc = gas * (2.3 + 1.1 * tune.motor) - 0.8 - 1.5 * absf(bend) - (0.8 if gas < 0.05 else 0.0) - brake * 9 - (2.5 if hand else 0.0)
 		if gas > 0.5 and speed < 11 and not hand and brake < 0.1:
-			acc = maxf(acc, 0.8)
+			acc = maxf(acc, 4.0 if burn > 0 else 0.8)
 		if speed > 23 + 2.5 * tune.motor:     # мотор поднимает скорость в заносе
 			acc = minf(acc, -2)
 		var nv := maxf(0, speed + acc * dt)
@@ -334,6 +353,8 @@ func drive(dt: float, st_in: float, gas: float, brake: float, hand: bool) -> voi
 					acc = -(1.5 + v * 0.03)
 			if v < 0:
 				acc = 18.0
+			if burn > 0:     # буксуют — разгон хуже
+				acc *= 0.55
 		if brake > 0:
 			acc = -18.0 if v > 0.5 else -5.0
 			if v < -9:
@@ -379,7 +400,7 @@ func animate(dt: float, gas: float, brake: float) -> void:
 	position = Vector3(pos.x, 0, pos.y)
 	rotation.y = -a
 	var roll_speed := v
-	if (spinning or drifting) and gas > 0.1:     # в заносе колёса буксуют от газа
+	if (spinning or drifting or burn > 0) and gas > 0.1:     # в заносе колёса буксуют от газа
 		roll_speed = maxf(v, 8.0 + 16.0 * gas)
 	for w in wheels:
 		w.rotate_z(-roll_speed * dt / 0.37)
